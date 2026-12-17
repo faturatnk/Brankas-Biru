@@ -11,6 +11,7 @@ import {
   Pin,
   ScanText,
   ShieldAlert,
+  Star,
   Trash2,
   X,
   ZoomIn,
@@ -72,6 +73,20 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     );
   };
 
+  const toggleFavorite = () => {
+    const next = { ...doc, isFavorite: !doc.isFavorite, updatedAt: new Date().toISOString() };
+    onUpdateDoc(next);
+    onNotify(
+      next.isFavorite
+        ? lang === 'id'
+          ? 'Ditambahkan ke Favorit'
+          : 'Added to Favorites'
+        : lang === 'id'
+        ? 'Dihapus dari Favorit'
+        : 'Removed from Favorites'
+    );
+  };
+
   const toggleEmergency = () => {
     const next = { ...doc, isEmergency: !doc.isEmergency, updatedAt: new Date().toISOString() };
     onUpdateDoc(next);
@@ -125,6 +140,19 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={toggleFavorite}
+              title={lang === 'id' ? 'Favorit' : 'Favorite'}
+              aria-label={lang === 'id' ? 'Favorit' : 'Favorite'}
+              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors ${
+                doc.isFavorite
+                  ? 'bg-amber-500 text-white'
+                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-white' : ''}`} />
+            </button>
             <button
               type="button"
               onClick={togglePin}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Camera, CreditCard, FileText, FolderOpen, ScanText, Sparkles, X } from 'lucide-react';
 import {
@@ -18,6 +18,8 @@ interface AddDocumentModalProps {
   askScanType: boolean;
   smartCamera?: boolean;
   lang: AppLanguage;
+  initialFiles?: File[] | null;
+  onConsumeInitialFiles?: () => void;
   onClose: () => void;
   onSaveDocument: (doc: VaultDocument) => Promise<void>;
 }
@@ -27,6 +29,8 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
   askScanType,
   smartCamera = true,
   lang,
+  initialFiles,
+  onConsumeInitialFiles,
   onClose,
   onSaveDocument,
 }) => {
@@ -49,69 +53,82 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
   const [ocrStatus, setOcrStatus] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
 
-  const applyOCRMetadata = (ocr?: OCRReadResult) => {
+  const applyOCRMetadata = useCallback((ocr?: OCRReadResult) => {
     if (!ocr) return;
     if (ocr.rawText) setOcrText(ocr.rawText);
-    if (ocr.suggestedTitle && !title.trim()) setTitle(ocr.suggestedTitle);
+    if (ocr.suggestedTitle) setTitle((prev) => (prev.trim() ? prev : ocr.suggestedTitle!));
     if (ocr.suggestedCategory) setCategory(ocr.suggestedCategory);
-    if (ocr.suggestedNumber && !docNumber.trim()) setDocNumber(ocr.suggestedNumber);
-    if (ocr.suggestedExpiry && !expiryDate) setExpiryDate(ocr.suggestedExpiry);
-  };
+    if (ocr.suggestedNumber) setDocNumber((prev) => (prev.trim() ? prev : ocr.suggestedNumber!));
+    if (ocr.suggestedExpiry) setExpiryDate((prev) => prev || ocr.suggestedExpiry!);
+  }, []);
 
-  const handleFileManagerFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setErrorMsg('');
-    setIsImporting(true);
+  const handleFileManagerFiles = useCallback(
+    async (files: FileList | File[] | null) => {
+      if (!files || files.length === 0) return;
+      setErrorMsg('');
+      setIsImporting(true);
 
-    try {
-      const addedPages: string[] = [];
-      let combinedPdfText = '';
+      try {
+        const addedPages: string[] = [];
+        let combinedPdfText = '';
+        let firstCleanName = '';
 
-      for (const file of Array.from(files)) {
-        const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+        for (const file of Array.from(files)) {
+          const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+          const cleanName = file.name.replace(/\.[^.]+$/, '');
 
-        if (isPdf) {
-          setOcrStatus(lang === 'id' ? 'Mengimpor halaman PDF...' : 'Importing PDF pages...');
-          const pdfRes = await importPDFFileToImages(file);
-          addedPages.push(...pdfRes.pages);
-          if (pdfRes.extractedText) {
-            combinedPdfText += '\n' + pdfRes.extractedText;
+          if (isPdf) {
+            setOcrStatus(lang === 'id' ? 'Mengimpor halaman PDF...' : 'Importing PDF pages...');
+            const pdfRes = await importPDFFileToImages(file);
+            addedPages.push(...pdfRes.pages);
+            if (pdfRes.extractedText) {
+              combinedPdfText += '\n' + pdfRes.extractedText;
+            }
+            if (!firstCleanName) firstCleanName = cleanName;
+          } else if (file.type.startsWith('image/')) {
+            const dataUrl = await new Promise<string>((resolve) => {
+              const reader = new FileReader();
+              reader.onload = () => resolve(reader.result as string);
+              reader.readAsDataURL(file);
+            });
+            addedPages.push(dataUrl);
+            if (!firstCleanName) firstCleanName = cleanName;
+          } else {
+            setErrorMsg(
+              lang === 'id'
+                ? 'Format file harus PDF atau gambar (JPG/PNG/WebP).'
+                : 'File must be PDF or image (JPG/PNG/WebP).'
+            );
           }
-          if (!title) {
-            setTitle(file.name.replace(/\.[^.]+$/, ''));
-          }
-        } else if (file.type.startsWith('image/')) {
-          const dataUrl = await new Promise<string>((resolve) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(reader.result as string);
-            reader.readAsDataURL(file);
-          });
-          addedPages.push(dataUrl);
-          if (!title) {
-            setTitle(file.name.replace(/\.[^.]+$/, ''));
-          }
-        } else {
-          setErrorMsg(
-            lang === 'id'
-              ? 'Format file harus PDF atau gambar (JPG/PNG/WebP).'
-              : 'File must be PDF or image (JPG/PNG/WebP).'
-          );
         }
-      }
 
-      if (addedPages.length > 0) {
-        setPages((prev) => [...prev, ...addedPages]);
-        if (combinedPdfText.trim()) {
-          applyOCRMetadata(parseIndonesianDocMetadata(combinedPdfText));
+        if (firstCleanName) {
+          setTitle((prev) => (prev.trim() ? prev : firstCleanName));
         }
+
+        if (addedPages.length > 0) {
+          setPages((prev) => [...prev, ...addedPages]);
+          if (combinedPdfText.trim()) {
+            applyOCRMetadata(parseIndonesianDocMetadata(combinedPdfText));
+          }
+        }
+      } catch {
+        setErrorMsg(lang === 'id' ? 'Gagal membaca file dari File Manager.' : 'Failed to import file.');
+      } finally {
+        setOcrStatus(null);
+        setIsImporting(false);
       }
-    } catch {
-      setErrorMsg(lang === 'id' ? 'Gagal membaca file dari File Manager.' : 'Failed to import file.');
-    } finally {
-      setOcrStatus(null);
-      setIsImporting(false);
+    },
+    [applyOCRMetadata, lang]
+  );
+
+  useEffect(() => {
+    if (initialFiles && initialFiles.length > 0) {
+      const filesToImport = [...initialFiles];
+      onConsumeInitialFiles?.();
+      void handleFileManagerFiles(filesToImport);
     }
-  };
+  }, [initialFiles, handleFileManagerFiles, onConsumeInitialFiles]);
 
   const handleManualOCR = async () => {
     if (pages.length === 0) return;

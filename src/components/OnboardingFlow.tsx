@@ -354,12 +354,6 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 h-[100dvh] overflow-hidden [@media(max-height:520px)]:overflow-y-auto bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100">
-      {/* Ambient Ocean Blue Background Glows */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div className="absolute -top-32 -left-24 h-[380px] w-[380px] rounded-full bg-sky-400/22 dark:bg-sky-500/14 blur-3xl" />
-        <div className="absolute bottom-[-120px] -right-24 h-[360px] w-[360px] rounded-full bg-blue-600/16 dark:bg-blue-600/14 blur-3xl" />
-      </div>
-
       <div className="relative z-10 h-full min-h-0 [@media(max-height:520px)]:h-auto [@media(max-height:520px)]:min-h-[100dvh] max-w-lg mx-auto px-4 sm:px-5 pt-2.5 sm:pt-4 pb-3 sm:pb-5 pb-safe flex flex-col">
         <AnimatePresence mode="wait">
           {/* PHASE 1: WELCOME FEATURE CAROUSEL */}

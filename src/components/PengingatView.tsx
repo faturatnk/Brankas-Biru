@@ -1,11 +1,14 @@
-import React, { useState } from 'react';
-import { Bell, CalendarClock, CheckCircle2, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Bell, CalendarClock, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
 import { AppLanguage, CustomReminder, VaultDocument } from '../types/vault';
+import { ModalPortal } from './ModalPortal';
 
 interface PengingatViewProps {
   documents: VaultDocument[];
   reminders: CustomReminder[];
   lang: AppLanguage;
+  openAddTrigger?: number;
   onUpdateReminders: (next: CustomReminder[]) => void;
   onPreviewDoc: (doc: VaultDocument) => void;
 }
@@ -14,11 +17,19 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
   documents,
   reminders,
   lang,
+  openAddTrigger = 0,
   onUpdateReminders,
   onPreviewDoc,
 }) => {
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const [showAddModal, setShowAddModal] = useState(false);
+
+  useEffect(() => {
+    if (openAddTrigger > 0) {
+      setShowAddModal(true);
+    }
+  }, [openAddTrigger]);
 
   const now = new Date();
   const docExpiries = documents
@@ -43,20 +54,16 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
     onUpdateReminders([item, ...reminders]);
     setTitle('');
     setDueDate('');
+    setShowAddModal(false);
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {lang === 'id' ? 'Pengingat' : 'Reminders'}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {lang === 'id'
-            ? 'Pantau masa berlaku SIM, Paspor, STNK, dan jadwal perpanjangan dokumen.'
-            : 'Track document expiry dates and renewal schedules.'}
-        </p>
-      </div>
+    <div className="space-y-5">
+      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+        {lang === 'id'
+          ? 'Pantau masa berlaku SIM, Paspor, STNK, dan jadwal perpanjangan dokumen.'
+          : 'Track document expiry dates and renewal schedules.'}
+      </p>
 
       {/* Add Custom Reminder */}
       <form onSubmit={handleAddReminder} className="softglass rounded-3xl p-4 flex flex-col sm:flex-row gap-3">
@@ -204,6 +211,84 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* Add Reminder Modal (triggered from header Tambah button) */}
+      <ModalPortal>
+        <AnimatePresence>
+          {showAddModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowAddModal(false)}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+            >
+              <motion.form
+                initial={{ scale: 0.95, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                exit={{ scale: 0.95, opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                onSubmit={handleAddReminder}
+                className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 space-y-4 overflow-y-auto"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                    {lang === 'id' ? 'Tambah Pengingat' : 'Add Reminder'}
+                  </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    aria-label={lang === 'id' ? 'Tutup' : 'Close'}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800 shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {lang === 'id' ? 'Judul Pengingat' : 'Reminder Title'}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    autoFocus
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={
+                      lang === 'id'
+                        ? 'Contoh: Perpanjang Paspor / Bayar STNK'
+                        : 'e.g. Renew Passport'
+                    }
+                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    {lang === 'id' ? 'Tanggal Jatuh Tempo' : 'Due Date'}
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={dueDate}
+                    onChange={(e) => setDueDate(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full min-h-[44px] rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold transition-all"
+                >
+                  {lang === 'id' ? 'Simpan Pengingat' : 'Save Reminder'}
+                </button>
+              </motion.form>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 };

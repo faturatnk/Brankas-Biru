@@ -4,19 +4,28 @@ import {
   Archive,
   Bell,
   FileText,
+  FileUp,
   Folder,
   Home,
+  ImagePlus,
   Lock,
+  MoreVertical,
+  Plus,
+  RotateCcw,
   ScanLine,
   Search,
   Settings,
+  Trash2,
+  Users,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { AddDocumentModal } from './components/AddDocumentModal';
 import { AppUpdateModal } from './components/AppUpdateModal';
 import { BerandaView } from './components/BerandaView';
 import { BrankasView } from './components/BrankasView';
 import { DocumentPreviewModal } from './components/DocumentPreviewModal';
+import { ModalPortal } from './components/ModalPortal';
 import { OnboardingFlow, OnboardingResult } from './components/OnboardingFlow';
 import { PaketView } from './components/PaketView';
 import { PdfStudioModal } from './components/PdfStudioModal';
@@ -83,10 +92,18 @@ export default function App() {
   const [pdfStudioTool, setPdfStudioTool] = useState<PdfToolId | null>(null);
   const [settingsSubModal, setSettingsSubModal] = useState<'backup' | 'widgets' | null>(null);
   const [showTour, setShowTour] = useState(false);
+  const [showBrankasMenu, setShowBrankasMenu] = useState(false);
+  const [showTrashModal, setShowTrashModal] = useState(false);
+  const [initialImportFiles, setInitialImportFiles] = useState<File[] | null>(null);
+  const [paketCustomTrigger, setPaketCustomTrigger] = useState(0);
+  const [pengingatAddTrigger, setPengingatAddTrigger] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdate | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const navDragStartRef = useRef<{ x: number; y: number; lastTab: ActiveTab } | null>(null);
+  const brankasMenuRef = useRef<HTMLDivElement>(null);
+  const galleryInputRef = useRef<HTMLInputElement>(null);
+  const pdfInputRef = useRef<HTMLInputElement>(null);
 
   const mobileNavOrder: ActiveTab[] = useMemo(
     () => ['beranda', 'brankas', 'paket', 'pengingat'],
@@ -95,7 +112,10 @@ export default function App() {
 
   const selectTab = useCallback(
     (nextTab: ActiveTab) => {
+      setShowBrankasMenu(false);
       if (nextTab === activeTab) return;
+      setPaketCustomTrigger(0);
+      setPengingatAddTrigger(0);
       const curIdx = mobileNavOrder.indexOf(activeTab);
       const nextIdx = mobileNavOrder.indexOf(nextTab);
       if (curIdx !== -1 && nextIdx !== -1) {
@@ -107,6 +127,24 @@ export default function App() {
     },
     [activeTab, mobileNavOrder]
   );
+
+  useEffect(() => {
+    if (!showBrankasMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (brankasMenuRef.current && !brankasMenuRef.current.contains(e.target as Node)) {
+        setShowBrankasMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowBrankasMenu(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showBrankasMenu]);
 
   const handleMainTouchStart = useCallback((e: React.TouchEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
@@ -326,6 +364,26 @@ export default function App() {
     notify(`${doc.title} dienkripsi & disimpan`);
   };
 
+  const handleToggleFavorite = async (doc: VaultDocument) => {
+    if (!vaultKey || !meta) return;
+    const updated: VaultDocument = {
+      ...doc,
+      isFavorite: !doc.isFavorite,
+      updatedAt: new Date().toISOString(),
+    };
+    await saveEncryptedDocument(updated, vaultKey, meta.settings.emergencyEnabled);
+    setDocuments((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+    notify(
+      updated.isFavorite
+        ? lang === 'id'
+          ? 'Ditambahkan ke Favorit'
+          : 'Added to Favorites'
+        : lang === 'id'
+        ? 'Dihapus dari Favorit'
+        : 'Removed from Favorites'
+    );
+  };
+
   const handleSoftDeleteDoc = async (docId: string) => {
     if (!vaultKey || !meta) return;
     const target = documents.find((d) => d.id === docId);
@@ -463,12 +521,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 relative overflow-x-hidden">
-      {/* Subtle Ocean Blue Ambient Background Glows */}
-      <div className="pointer-events-none fixed inset-0 overflow-hidden z-0">
-        <div className="absolute -top-40 -left-32 h-[420px] w-[420px] rounded-full bg-sky-400/18 dark:bg-sky-500/12 blur-3xl" />
-        <div className="absolute top-1/3 -right-32 h-[380px] w-[380px] rounded-full bg-blue-500/12 dark:bg-blue-600/10 blur-3xl" />
-      </div>
+    <div className="min-h-screen bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 relative overflow-x-clip">
 
       <div className="relative z-10 flex min-h-screen max-w-7xl mx-auto">
         {/* Desktop Left Softglass Navigation Rail */}
@@ -542,51 +595,258 @@ export default function App() {
         </aside>
 
         {/* Main Content Viewport */}
-        <div className="flex-1 flex flex-col min-w-0 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
+        <div className="flex-1 flex flex-col min-w-0 pb-28 lg:pb-10">
           {/* Compact Top Header */}
-          <header className="pt-safe">
-            <div className="px-4 sm:px-6 lg:px-8 pt-3.5 sm:pt-6 pb-2 flex items-center justify-between gap-2 sm:gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 capitalize leading-tight">
-                  {formattedToday}
+          <header
+            className={`px-4 sm:px-6 lg:px-8 pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] flex items-center justify-between gap-3 z-20 transition-colors ${
+              activeTab !== 'beranda'
+                ? 'sticky top-0 pb-3 bg-[#F2F6FC] dark:bg-[#070D19]'
+                : 'relative pb-2'
+            }`}
+          >
+            {activeTab === 'brankas' ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    {lang === 'id' ? 'Brankas' : 'Vault'}
+                  </h1>
                 </div>
-                <div className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight break-words">
-                  {lang === 'id' ? `Halo, ${meta.profile.nickname}` : `Hello, ${meta.profile.nickname}`}
-                </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                <div className="lg:hidden">
-                  <PWAInstallButton compact lang={lang} />
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowSearch(true)}
-                  aria-label="Pencarian cepat"
-                  className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
-                >
-                  <Search className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-                {meta.settings.pinEnabled && meta.hasPinConfigured && (
+                <div className="flex items-center gap-2 shrink-0">
                   <button
                     type="button"
-                    onClick={() => setIsLocked(true)}
-                    aria-label="Kunci Brankas"
-                    className="lg:hidden min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                    onClick={() => setShowSearch(true)}
+                    aria-label={lang === 'id' ? 'Pencarian cepat' : 'Quick search'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
                   >
-                    <Lock className="w-4 h-4" />
+                    <Search className="w-5 h-5" />
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => selectTab('pengaturan')}
-                  aria-label="Pengaturan"
-                  className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
-                >
-                  <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              </div>
-            </div>
+
+                  <div ref={brankasMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setShowBrankasMenu((v) => !v)}
+                      aria-label={lang === 'id' ? 'Opsi Brankas' : 'Vault options'}
+                      aria-expanded={showBrankasMenu}
+                      className={`min-h-[44px] min-w-[44px] rounded-2xl flex items-center justify-center active:scale-95 transition-all ${
+                        showBrankasMenu
+                          ? 'bg-sky-600 text-white shadow-sm shadow-sky-600/25'
+                          : 'softglass text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <MoreVertical className="w-5 h-5" />
+                    </button>
+
+                    <AnimatePresence>
+                      {showBrankasMenu && (
+                        <motion.div
+                          initial={{ opacity: 0, scale: 0.95, y: -6 }}
+                          animate={{ opacity: 1, scale: 1, y: 0 }}
+                          exit={{ opacity: 0, scale: 0.95, y: -6 }}
+                          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                          className="absolute right-0 top-full mt-2 w-56 rounded-2xl softglass-elevated p-1.5 shadow-2xl z-50"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBrankasMenu(false);
+                              galleryInputRef.current?.click();
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-sky-500/12 transition-colors text-left"
+                          >
+                            <ImagePlus className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span className="whitespace-nowrap">
+                              {lang === 'id' ? 'Import dari Gallery' : 'Import from Gallery'}
+                            </span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBrankasMenu(false);
+                              pdfInputRef.current?.click();
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-sky-500/12 transition-colors text-left"
+                          >
+                            <FileUp className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span className="whitespace-nowrap">
+                              {lang === 'id' ? 'Import PDF' : 'Import PDF'}
+                            </span>
+                          </button>
+
+                          <div className="my-1 border-t border-slate-200/70 dark:border-slate-700/60" />
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBrankasMenu(false);
+                              setActiveTool('family');
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl flex items-center gap-3 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-sky-500/12 transition-colors text-left"
+                          >
+                            <Users className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                            <span className="whitespace-nowrap">Family</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowBrankasMenu(false);
+                              setShowTrashModal(true);
+                            }}
+                            className="w-full min-h-[44px] px-3 rounded-xl flex items-center justify-between gap-2 text-sm font-medium text-slate-800 dark:text-slate-100 hover:bg-rose-500/10 transition-colors text-left"
+                          >
+                            <span className="flex items-center gap-3">
+                              <Trash2 className="w-4 h-4 text-rose-500 shrink-0" />
+                              <span className="whitespace-nowrap">Trash</span>
+                            </span>
+                            {deletedDocs.length > 0 && (
+                              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                                {deletedDocs.length}
+                              </span>
+                            )}
+                          </button>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </div>
+              </>
+            ) : activeTab === 'paket' ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    {lang === 'id' ? 'Paket' : 'Bundles'}
+                  </h1>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowSearch(true)}
+                    aria-label={lang === 'id' ? 'Pencarian cepat' : 'Quick search'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Search className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setPaketCustomTrigger((c) => c + 1)}
+                    aria-label={lang === 'id' ? 'Tambah template sendiri' : 'Create custom template'}
+                    title={lang === 'id' ? 'Tambah template sendiri' : 'Create custom template'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+                </div>
+              </>
+            ) : activeTab === 'pengingat' ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    {lang === 'id' ? 'Pengingat' : 'Reminders'}
+                  </h1>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setPengingatAddTrigger((c) => c + 1)}
+                    aria-label={lang === 'id' ? 'Tambah pengingat' : 'Add reminder'}
+                    title={lang === 'id' ? 'Tambah pengingat' : 'Add reminder'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Plus className="w-5 h-5" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => selectTab('pengaturan')}
+                    aria-label={lang === 'id' ? 'Pengaturan' : 'Settings'}
+                    title={lang === 'id' ? 'Pengaturan' : 'Settings'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Settings className="w-5 h-5" />
+                  </button>
+                </div>
+              </>
+            ) : activeTab === 'pengaturan' ? (
+              <>
+                <div className="min-w-0 flex-1">
+                  <h1 className="text-[26px] sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    {lang === 'id' ? 'Pengaturan' : 'Settings'}
+                  </h1>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="lg:hidden">
+                    <PWAInstallButton compact lang={lang} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSearch(true)}
+                    aria-label={lang === 'id' ? 'Pencarian cepat' : 'Quick search'}
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Search className="w-5 h-5" />
+                  </button>
+                  {meta.settings.pinEnabled && meta.hasPinConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => setIsLocked(true)}
+                      aria-label={lang === 'id' ? 'Kunci Brankas' : 'Lock Vault'}
+                      className="lg:hidden min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                    >
+                      <Lock className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 capitalize">
+                    {formattedToday}
+                  </div>
+                  <div className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                    {lang === 'id' ? `Halo, ${meta.profile.nickname}` : `Hello, ${meta.profile.nickname}`}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="lg:hidden">
+                    <PWAInstallButton compact lang={lang} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSearch(true)}
+                    aria-label="Pencarian cepat"
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Search className="w-5 h-5" />
+                  </button>
+                  {meta.settings.pinEnabled && meta.hasPinConfigured && (
+                    <button
+                      type="button"
+                      onClick={() => setIsLocked(true)}
+                      aria-label="Kunci Brankas"
+                      className="lg:hidden min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                    >
+                      <Lock className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => selectTab('pengaturan')}
+                    aria-label="Pengaturan"
+                    className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Settings className="w-5 h-5" />
+                  </button>
+                </div>
+              </>
+            )}
           </header>
 
           {/* Offline Mode Banner (only when offline) */}
@@ -652,6 +912,8 @@ export default function App() {
                     onSelectMember={setSelectedMemberId}
                     onPreviewDoc={setPreviewDoc}
                     onOpenAddDoc={() => setShowAddDoc(true)}
+                    onOpenFamily={() => setActiveTool('family')}
+                    onToggleFavorite={handleToggleFavorite}
                     onNotify={notify}
                   />
                 )}
@@ -661,6 +923,7 @@ export default function App() {
                     packages={meta.packages}
                     documents={documents}
                     lang={lang}
+                    openCustomTrigger={paketCustomTrigger}
                     onUpdatePackages={(next: DocumentPackage[]) =>
                       updateMetaState({ ...meta, packages: next })
                     }
@@ -673,6 +936,7 @@ export default function App() {
                     documents={documents}
                     reminders={meta.reminders}
                     lang={lang}
+                    openAddTrigger={pengingatAddTrigger}
                     onUpdateReminders={(next: CustomReminder[]) =>
                       updateMetaState({ ...meta, reminders: next })
                     }
@@ -734,7 +998,7 @@ export default function App() {
             onTouchStart={handleDockTouchStart}
             onTouchMove={handleDockTouchMove}
             onTouchEnd={handleDockTouchEnd}
-            className="pointer-events-auto w-full max-w-[430px] rounded-full softglass-elevated px-1 sm:px-1.5 py-1.5 flex items-center justify-between gap-0.5 sm:gap-1 shadow-2xl overflow-visible touch-pan-y select-none"
+            className="pointer-events-auto w-full max-w-[430px] rounded-full softglass-elevated px-1.5 py-1.5 flex items-center justify-between gap-1 shadow-2xl overflow-visible touch-pan-y select-none"
           >
             {[
               { id: 'beranda' as ActiveTab, label: lang === 'id' ? 'Beranda' : 'Home', icon: Home },
@@ -748,7 +1012,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-0.5 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -762,7 +1026,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-semibold leading-tight whitespace-nowrap px-0.5">
+                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
                     {item.label}
                   </span>
                 </button>
@@ -775,9 +1039,9 @@ export default function App() {
               whileTap={{ scale: 0.92 }}
               onClick={() => setShowAddDoc(true)}
               aria-label="Pindai atau tambah dokumen"
-              className="relative z-10 h-14 w-14 sm:h-[60px] sm:w-[60px] -mt-3.5 shrink-0 mx-0.5 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
+              className="relative z-10 h-[62px] w-[62px] -mt-4 shrink-0 mx-1 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
             >
-              <ScanLine className="w-6 h-6 sm:w-7 sm:h-7" />
+              <ScanLine className="w-7 h-7" />
             </motion.button>
 
             {[
@@ -792,7 +1056,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-0.5 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -806,7 +1070,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] sm:text-[11px] font-semibold leading-tight whitespace-nowrap px-0.5">
+                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
                     {item.label}
                   </span>
                 </button>
@@ -841,11 +1105,155 @@ export default function App() {
             askScanType={meta.settings.askScanType}
             smartCamera={meta.settings.smartCamera}
             lang={lang}
-            onClose={() => setShowAddDoc(false)}
+            initialFiles={initialImportFiles}
+            onConsumeInitialFiles={() => setInitialImportFiles(null)}
+            onClose={() => {
+              setShowAddDoc(false);
+              setInitialImportFiles(null);
+            }}
             onSaveDocument={handleSaveDoc}
           />
         )}
       </AnimatePresence>
+
+      {/* Hidden Direct Gallery & PDF Import Inputs for Brankas 3-dot Menu */}
+      <input
+        ref={galleryInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files ? Array.from(e.target.files) : [];
+          e.target.value = '';
+          if (picked.length > 0) {
+            setInitialImportFiles(picked);
+            setShowAddDoc(true);
+          }
+        }}
+      />
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        multiple
+        className="hidden"
+        onChange={(e) => {
+          const picked = e.target.files ? Array.from(e.target.files) : [];
+          e.target.value = '';
+          if (picked.length > 0) {
+            setInitialImportFiles(picked);
+            setShowAddDoc(true);
+          }
+        }}
+      />
+
+      {/* Trash Modal accessible from Brankas 3-dot Menu */}
+      <ModalPortal>
+        <AnimatePresence>
+          {showTrashModal && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowTrashModal(false)}
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+            >
+              <motion.div
+                initial={{ y: 20, opacity: 0, scale: 0.97 }}
+                animate={{ y: 0, opacity: 1, scale: 1 }}
+                exit={{ y: 20, opacity: 0, scale: 0.97 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+              >
+                <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                      {lang === 'id' ? 'Sampah' : 'Trash'}
+                    </h2>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                      {deletedDocs.length}{' '}
+                      {lang === 'id' ? 'berkas · disimpan 30 hari' : 'items · kept 30 days'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowTrashModal(false)}
+                    aria-label={lang === 'id' ? 'Tutup' : 'Close'}
+                    className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="p-4 sm:p-5 overflow-y-auto flex-1 min-h-0 space-y-2.5">
+                  {deletedDocs.length === 0 ? (
+                    <div className="py-10 text-center space-y-2">
+                      <Trash2 className="w-9 h-9 text-slate-400 mx-auto" />
+                      <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
+                        {lang === 'id' ? 'Sampah kosong.' : 'Trash is empty.'}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {lang === 'id'
+                          ? 'Dokumen yang dihapus akan muncul di sini selama 30 hari.'
+                          : 'Deleted documents stay here for 30 days.'}
+                      </p>
+                    </div>
+                  ) : (
+                    deletedDocs.map((d) => (
+                      <div
+                        key={d.id}
+                        className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 p-3 rounded-2xl bg-white/75 dark:bg-slate-800/65 border border-slate-200/70 dark:border-slate-700/50"
+                      >
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
+                          <div className="h-11 w-11 rounded-xl bg-sky-50/90 dark:bg-slate-900 p-1 flex items-center justify-center shrink-0 border border-slate-200/70 dark:border-slate-700/60">
+                            {d.pages[0] ? (
+                              <img
+                                src={d.pages[0]}
+                                alt={d.title}
+                                className="max-h-full max-w-full object-contain rounded"
+                              />
+                            ) : (
+                              <FileText className="w-5 h-5 text-sky-600" />
+                            )}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
+                              {d.title}
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
+                              {d.pages.length} {lang === 'id' ? 'hal' : 'pages'}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="ml-auto sm:ml-0 flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void handleRestoreDeletedDoc(d.id)}
+                            className="min-h-[38px] px-3 rounded-xl bg-sky-500/12 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>{lang === 'id' ? 'Pulihkan' : 'Restore'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handlePermanentDeleteDoc(d.id)}
+                            className="min-h-[38px] px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-600 dark:text-rose-400 text-xs font-semibold"
+                          >
+                            {lang === 'id' ? 'Hapus' : 'Delete'}
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </ModalPortal>
 
       <AnimatePresence>
         {showSearch && (
@@ -936,7 +1344,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] w-max max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900/90 dark:bg-sky-600/95 backdrop-blur-md text-white px-4 py-2.5 text-xs font-semibold text-center leading-snug shadow-xl"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] rounded-2xl bg-slate-900/90 dark:bg-sky-600/95 backdrop-blur-md text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
           >
             {toast}
           </motion.div>

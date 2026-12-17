@@ -302,11 +302,13 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {lang === 'id' ? 'Pengaturan' : 'Settings'}
-        </h1>
+        <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+          {lang === 'id'
+            ? 'Kelola profil, PIN keamanan, tampilan, dan cadangan brankas.'
+            : 'Manage profile, security PIN, appearance, and vault backups.'}
+        </p>
         <PWAInstallButton lang={lang} />
       </div>
 

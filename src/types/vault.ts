@@ -22,6 +22,7 @@ export interface VaultDocument {
   ocrText?: string;
   isPinnedWidget?: boolean;
   isEmergency?: boolean;
+  isFavorite?: boolean;
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;

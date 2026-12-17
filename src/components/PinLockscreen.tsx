@@ -125,10 +125,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:520px)]:overflow-y-auto bg-gradient-to-br from-[#071D42] via-[#0B3578] to-[#05122B] text-white px-4 sm:px-5 py-3 sm:py-6 pb-safe">
-      {/* Ambient softglass light orbs */}
-      <div className="pointer-events-none fixed -top-28 -left-24 h-80 w-80 rounded-full bg-sky-400/25 blur-3xl" />
-      <div className="pointer-events-none fixed -bottom-32 -right-20 h-96 w-96 rounded-full bg-blue-500/25 blur-3xl" />
+    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:520px)]:overflow-y-auto bg-[#082454] text-white px-4 sm:px-5 py-3 sm:py-6 pb-safe">
 
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 12 }}

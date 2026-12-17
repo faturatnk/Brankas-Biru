@@ -8,8 +8,11 @@ import {
   LayoutGrid,
   List,
   Pin,
+  Plus,
   Search,
   ShieldAlert,
+  Star,
+  Users,
 } from 'lucide-react';
 import {
   AppLanguage,
@@ -20,6 +23,20 @@ import {
 } from '../types/vault';
 import { downloadDocumentAsJPG, downloadDocumentAsPDF } from '../utils/exporter';
 
+type BrankasCategoryFilter = 'favorit' | 'all' | DocCategory;
+
+const CATEGORY_DOT_COLORS: Record<'all' | DocCategory, string> = {
+  all: 'bg-sky-500',
+  identitas: 'bg-blue-500',
+  keluarga: 'bg-indigo-500',
+  pendidikan: 'bg-violet-500',
+  keuangan: 'bg-cyan-500',
+  kendaraan: 'bg-emerald-500',
+  kesehatan: 'bg-teal-500',
+  properti: 'bg-amber-500',
+  lainnya: 'bg-slate-400',
+};
+
 interface BrankasViewProps {
   documents: VaultDocument[];
   members: FamilyMember[];
@@ -28,6 +45,8 @@ interface BrankasViewProps {
   onSelectMember: (id: string) => void;
   onPreviewDoc: (doc: VaultDocument) => void;
   onOpenAddDoc: () => void;
+  onOpenFamily: () => void;
+  onToggleFavorite: (doc: VaultDocument) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -39,19 +58,32 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
   onSelectMember,
   onPreviewDoc,
   onOpenAddDoc,
+  onOpenFamily,
+  onToggleFavorite,
   onNotify,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<'all' | DocCategory>('all');
+  const [selectedCategory, setSelectedCategory] = useState<BrankasCategoryFilter>('all');
   const [query, setQuery] = useState('');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
 
+  const memberDocs = useMemo(
+    () =>
+      selectedMemberId === 'all'
+        ? activeDocs
+        : activeDocs.filter((d) => d.ownerId === selectedMemberId),
+    [activeDocs, selectedMemberId]
+  );
+
   const filteredDocs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return activeDocs
-      .filter((d) => (selectedMemberId === 'all' ? true : d.ownerId === selectedMemberId))
-      .filter((d) => (selectedCategory === 'all' ? true : d.category === selectedCategory))
+    return memberDocs
+      .filter((d) => {
+        if (selectedCategory === 'all') return true;
+        if (selectedCategory === 'favorit') return Boolean(d.isFavorite);
+        return d.category === selectedCategory;
+      })
       .filter((d) => {
         if (!q) return true;
         return (
@@ -63,9 +95,10 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
         );
       })
       .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [activeDocs, lang, query, selectedCategory, selectedMemberId]);
+  }, [lang, memberDocs, query, selectedCategory]);
 
-  const categories: ('all' | DocCategory)[] = [
+  const categories: BrankasCategoryFilter[] = [
+    'favorit',
     'all',
     'identitas',
     'keluarga',
@@ -87,111 +120,200 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {lang === 'id' ? 'Brankas Dokumen' : 'Document Vault'}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400">
-            {lang === 'id'
-              ? `${activeDocs.length} berkas tersimpan terenkripsi lokal`
-              : `${activeDocs.length} locally encrypted documents`}
-          </p>
-        </div>
+      {/* Document Count + View Mode Toggle */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 tabular-nums">
+          {lang === 'id'
+            ? `${activeDocs.length} berkas tersimpan terenkripsi lokal`
+            : `${activeDocs.length} locally encrypted documents`}
+        </p>
 
-        <div className="flex items-center gap-2">
-          <div className="flex items-center rounded-2xl softglass p-1">
-            <button
-              type="button"
-              onClick={() => setViewMode('grid')}
-              aria-label="Tampilan Grid"
-              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
-                viewMode === 'grid'
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-              }`}
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('list')}
-              aria-label="Tampilan Daftar"
-              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
-                viewMode === 'list'
-                  ? 'bg-sky-600 text-white'
-                  : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
-              }`}
-            >
-              <List className="w-4 h-4" />
-            </button>
-          </div>
-
+        <div className="flex items-center rounded-2xl softglass p-1 shrink-0">
           <button
             type="button"
-            onClick={onOpenAddDoc}
-            className="flex items-center gap-2 min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-sm font-semibold text-white shadow-sm shadow-sky-600/20 transition-all whitespace-nowrap"
+            onClick={() => setViewMode('grid')}
+            aria-label="Tampilan Grid"
+            className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
+              viewMode === 'grid'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+            }`}
           >
-            <FilePlus2 className="w-4 h-4" />
-            <span>{lang === 'id' ? 'Tambah' : 'Add'}</span>
+            <LayoutGrid className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('list')}
+            aria-label="Tampilan Daftar"
+            className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
+              viewMode === 'list'
+                ? 'bg-sky-600 text-white'
+                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
+            }`}
+          >
+            <List className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Inline Search + Member filter */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={
-              lang === 'id'
-                ? 'Cari KTP, KK, nomor NIK, atau catatan...'
-                : 'Search documents, ID numbers, notes...'
-            }
-            className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl softglass text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
-          />
-        </div>
-
-        {members.length > 1 && (
-          <select
-            value={selectedMemberId}
-            onChange={(e) => onSelectMember(e.target.value)}
-            className="min-h-[44px] px-4 rounded-2xl softglass text-sm font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
-          >
-            <option value="all">{lang === 'id' ? 'Semua Anggota' : 'All Members'}</option>
-            {members.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} ({m.relation})
-              </option>
-            ))}
-          </select>
-        )}
+      {/* Inline Search */}
+      <div className="relative">
+        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <input
+          type="text"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={
+            lang === 'id'
+              ? 'Cari KTP, KK, nomor NIK, atau catatan...'
+              : 'Search documents, ID numbers, notes...'
+          }
+          className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl softglass text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+        />
       </div>
 
-      {/* Category Filter Buttons */}
+      {/* Instagram-Story Style Family Member Strip */}
+      <div className="flex items-start gap-3.5 overflow-x-auto pt-0.5 pb-1 no-scrollbar">
+        <button
+          type="button"
+          onClick={() => onSelectMember('all')}
+          className="flex flex-col items-center shrink-0 group focus:outline-none"
+        >
+          <div
+            className={`h-[62px] w-[62px] rounded-full p-[2.5px] transition-all group-active:scale-95 ${
+              selectedMemberId === 'all'
+                ? 'bg-gradient-to-tr from-[#0A58CA] via-sky-500 to-cyan-400 shadow-sm shadow-sky-600/20'
+                : 'bg-slate-300/80 dark:bg-slate-700/80'
+            }`}
+          >
+            <div className="h-full w-full rounded-full p-[2.5px] bg-[#F2F6FC] dark:bg-[#070D19]">
+              <div className="h-full w-full rounded-full bg-white dark:bg-slate-800 flex items-center justify-center text-sky-600 dark:text-sky-400 shadow-xs">
+                <Users className="w-5 h-5" />
+              </div>
+            </div>
+          </div>
+          <span
+            className={`mt-1.5 text-[11px] font-semibold max-w-[66px] truncate leading-tight ${
+              selectedMemberId === 'all'
+                ? 'text-sky-700 dark:text-sky-300'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {lang === 'id' ? 'Semua' : 'All'}
+          </span>
+        </button>
+
+        {members.map((m) => {
+          const active = selectedMemberId === m.id;
+          const initials = m.name
+            .trim()
+            .split(/\s+/)
+            .slice(0, 2)
+            .map((part) => part.charAt(0).toUpperCase())
+            .join('');
+          return (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => onSelectMember(m.id)}
+              className="flex flex-col items-center shrink-0 group focus:outline-none"
+            >
+              <div
+                className={`h-[62px] w-[62px] rounded-full p-[2.5px] transition-all group-active:scale-95 ${
+                  active ? 'shadow-sm shadow-sky-600/20' : 'bg-slate-300/80 dark:bg-slate-700/80'
+                }`}
+                style={
+                  active
+                    ? { background: `linear-gradient(135deg, ${m.color}, #38BDF8)` }
+                    : undefined
+                }
+              >
+                <div className="h-full w-full rounded-full p-[2.5px] bg-[#F2F6FC] dark:bg-[#070D19]">
+                  <div
+                    className="h-full w-full rounded-full flex items-center justify-center text-white text-sm font-bold shadow-xs"
+                    style={{ backgroundColor: m.color }}
+                  >
+                    {initials || 'U'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`mt-1.5 text-[11px] font-semibold max-w-[66px] truncate leading-tight ${
+                  active
+                    ? 'text-sky-700 dark:text-sky-300'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {m.name}
+              </span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={onOpenFamily}
+          aria-label={lang === 'id' ? 'Kelola anggota keluarga' : 'Manage family members'}
+          className="flex flex-col items-center shrink-0 group focus:outline-none"
+        >
+          <div className="h-[62px] w-[62px] rounded-full p-[2.5px] border-2 border-dashed border-sky-400/70 dark:border-sky-500/50 bg-sky-500/5 group-hover:bg-sky-500/12 flex items-center justify-center text-sky-600 dark:text-sky-400 transition-all group-active:scale-95">
+            <Plus className="w-5 h-5" />
+          </div>
+          <span className="mt-1.5 text-[11px] font-semibold max-w-[66px] truncate leading-tight text-slate-600 dark:text-slate-400">
+            {lang === 'id' ? 'Anggota' : 'Members'}
+          </span>
+        </button>
+      </div>
+
+      {/* Document Category Filter Buttons (Favorit first with Star icon, others with color dot) */}
       <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
         {categories.map((cat) => {
+          const isFavorite = cat === 'favorit';
           const isAll = cat === 'all';
-          const count = isAll
-            ? activeDocs.length
-            : activeDocs.filter((d) => d.category === cat).length;
+          const count = isFavorite
+            ? memberDocs.filter((d) => d.isFavorite).length
+            : isAll
+            ? memberDocs.length
+            : memberDocs.filter((d) => d.category === cat).length;
           const active = selectedCategory === cat;
+          const label = isFavorite
+            ? lang === 'id'
+              ? 'Favorit'
+              : 'Favorites'
+            : isAll
+            ? lang === 'id'
+              ? 'Semua'
+              : 'All'
+            : CATEGORY_LABELS[cat][lang];
+
           return (
             <button
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-2 ${
                 active
                   ? 'bg-sky-600 text-white shadow-sm shadow-sky-600/20'
                   : 'softglass text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
               }`}
             >
-              <span>{isAll ? (lang === 'id' ? 'Semua' : 'All') : CATEGORY_LABELS[cat][lang]}</span>
+              {isFavorite ? (
+                <Star
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    active
+                      ? 'fill-amber-300 text-amber-200'
+                      : 'fill-amber-400 text-amber-500'
+                  }`}
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className={`w-2.5 h-2.5 rounded-full shrink-0 ${CATEGORY_DOT_COLORS[cat]} ${
+                    active ? 'ring-2 ring-white/90' : ''
+                  }`}
+                />
+              )}
+              <span>{label}</span>
               <span className={`tabular-nums ${active ? 'text-sky-100' : 'text-slate-400'}`}>
                 {count}
               </span>
@@ -212,6 +334,16 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
               ? 'Coba ubah filter kategori atau tambahkan berkas baru.'
               : 'Try changing filters or add a new document.'}
           </p>
+          {activeDocs.length === 0 && (
+            <button
+              type="button"
+              onClick={onOpenAddDoc}
+              className="mt-4 inline-flex items-center gap-2 min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold transition-colors"
+            >
+              <FilePlus2 className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Tambah Dokumen' : 'Add Document'}</span>
+            </button>
+          )}
         </div>
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -238,6 +370,22 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     <FileText className="w-10 h-10" />
                   </div>
                 )}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite(doc);
+                  }}
+                  aria-label={lang === 'id' ? 'Tandai Favorit' : 'Toggle Favorite'}
+                  title={lang === 'id' ? 'Favorit' : 'Favorite'}
+                  className={`absolute top-2.5 left-2.5 h-8 w-8 rounded-full backdrop-blur-md flex items-center justify-center shadow-sm transition-all active:scale-90 ${
+                    doc.isFavorite
+                      ? 'bg-amber-500 text-white'
+                      : 'bg-white/85 dark:bg-slate-900/85 text-slate-400 hover:text-amber-500'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-white' : ''}`} />
+                </button>
                 {(doc.isPinnedWidget || doc.isEmergency) && (
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                     {doc.isPinnedWidget && (
@@ -318,10 +466,10 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
               key={doc.id}
               layout
               onClick={() => onPreviewDoc(doc)}
-              className="softglass rounded-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
+              className="softglass rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
+                <div className="h-14 w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
                   <img
                     src={doc.pages[0]}
                     alt={doc.title}
@@ -335,14 +483,29 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                   <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5">
                     <span>{CATEGORY_LABELS[doc.category][lang]}</span>
                     <span>·</span>
-                    <span className="tabular-nums break-all">{doc.docNumber || '-'}</span>
+                    <span className="tabular-nums">{doc.docNumber || '-'}</span>
                     <span>·</span>
                     <span className="tabular-nums">{doc.pages.length} hal</span>
                   </div>
                 </div>
               </div>
 
-              <div className="ml-auto sm:ml-0 flex items-center gap-1.5 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite(doc);
+                  }}
+                  aria-label={lang === 'id' ? 'Tandai Favorit' : 'Toggle Favorite'}
+                  className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors ${
+                    doc.isFavorite
+                      ? 'bg-amber-500/15 text-amber-500'
+                      : 'text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-amber-500'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-amber-400' : ''}`} />
+                </button>
                 <button
                   type="button"
                   onClick={(e) => {
@@ -350,7 +513,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     downloadDocumentAsPDF(doc);
                     onNotify(`${doc.title}.pdf diunduh`);
                   }}
-                  className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   PDF
                 </button>
@@ -361,7 +524,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     downloadDocumentAsJPG(doc);
                     onNotify(`${doc.title}.jpg diunduh`);
                   }}
-                  className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   JPG
                 </button>

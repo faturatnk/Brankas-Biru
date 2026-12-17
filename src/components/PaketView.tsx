@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
@@ -23,6 +23,7 @@ interface PaketViewProps {
   packages: DocumentPackage[];
   documents: VaultDocument[];
   lang: AppLanguage;
+  openCustomTrigger?: number;
   onUpdatePackages: (next: DocumentPackage[]) => void;
   onNotify: (msg: string) => void;
 }
@@ -39,6 +40,7 @@ export const PaketView: React.FC<PaketViewProps> = ({
   packages,
   documents,
   lang,
+  openCustomTrigger = 0,
   onUpdatePackages,
   onNotify,
 }) => {
@@ -46,6 +48,12 @@ export const PaketView: React.FC<PaketViewProps> = ({
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customItemsText, setCustomItemsText] = useState('KTP\nKartu Keluarga\nNPWP');
+
+  useEffect(() => {
+    if (openCustomTrigger > 0) {
+      setShowCustomModal(true);
+    }
+  }, [openCustomTrigger]);
 
   const activeDocs = documents.filter((d) => !d.deletedAt);
 
@@ -119,17 +127,12 @@ export const PaketView: React.FC<PaketViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-          {lang === 'id' ? 'Paket' : 'Bundles'}
-        </h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-          {lang === 'id'
-            ? 'Kumpulkan berkas untuk satu keperluan, kirim atau unduh sekaligus.'
-            : 'Bundle documents for a single purpose and export them together.'}
-        </p>
-      </div>
+    <div className="space-y-5">
+      <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+        {lang === 'id'
+          ? 'Kumpulkan berkas untuk satu keperluan, kirim atau unduh sekaligus.'
+          : 'Bundle documents for a single purpose and export them together.'}
+      </p>
 
       {/* Mascot Tip Card */}
       <div className="softglass rounded-3xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4">
