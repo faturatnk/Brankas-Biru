@@ -2,6 +2,8 @@ name: Build Android APK (Brankas Biru)
 
 on:
   push:
+    branches:
+      - '**'
     tags-ignore:
       - 'latest'
       - 'apk-build-*'
