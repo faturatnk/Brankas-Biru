@@ -1,0 +1,6 @@
+{
+  "name": "BrankasBiru — Brankas Dokumen Pribadi Offline",
+  "description": "Aplikasi PWA brankas dokumen offline dengan enkripsi lokal AES-256, proteksi PIN ala iOS, preview dokumen, serta ekspor PDF dan JPG.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

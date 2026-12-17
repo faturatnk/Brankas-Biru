@@ -1,0 +1,536 @@
+import {
+  CustomReminder,
+  DocumentPackage,
+  FamilyMember,
+  UserProfile,
+  VaultDocument,
+  VaultSettings,
+  WidgetConfig,
+} from '../types/vault';
+import {
+  decryptJSON,
+  deriveVaultKey,
+  EncryptedPayload,
+  encryptJSON,
+  generateMasterKeyBytes,
+  generateSaltBase64,
+  hashPinVerifier,
+  importMasterKey,
+} from './crypto';
+import { createInitialSeedData } from './sampleDocs';
+
+const DB_NAME = 'brankasbiru_vault_db';
+const DB_VERSION = 1;
+const STORE_META = 'meta';
+const STORE_DOCS = 'encrypted_docs';
+const LOCAL_UNLOCK_SECRET = 'brankasbiru-unlocked-device-key-v1';
+
+export const SECURITY_QUESTION_PRESETS = [
+  'Apa nama kota kelahiran Anda?',
+  'Apa nama hewan peliharaan pertama Anda?',
+  'Apa nama sekolah dasar (SD) Anda?',
+  'Apa makanan favorit masa kecil Anda?',
+  'Apa nama jalan tempat tinggal pertama Anda?',
+];
+
+export interface VaultMetaRecord {
+  id: 'vault_config';
+  salt: string;
+  pinHash: string;
+  isDefaultPin: boolean;
+  hasPinConfigured: boolean;
+  // Wrapped master key payloads
+  wrappedKeyByPin?: EncryptedPayload;
+  wrappedKeyByRecovery?: EncryptedPayload;
+  wrappedKeyLocal?: EncryptedPayload;
+  // Unique security question for PIN reset
+  securityQuestion: string;
+  recoverySalt: string;
+  securityAnswerHash: string;
+  isDefaultSecurityAnswer: boolean;
+  // User & Vault state
+  profile: UserProfile;
+  settings: VaultSettings;
+  members: FamilyMember[];
+  widgets: WidgetConfig[];
+  packages: DocumentPackage[];
+  reminders: CustomReminder[];
+  signatureDataUrl?: string;
+}
+
+export interface StoredEncryptedDoc {
+  id: string;
+  payload: EncryptedPayload;
+  emergencyTitle?: string;
+  emergencyDocNumber?: string;
+  emergencyPage?: string;
+}
+
+function openDB(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_META)) {
+        db.createObjectStore(STORE_META, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_DOCS)) {
+        db.createObjectStore(STORE_DOCS, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGet<T>(storeName: string, key: string): Promise<T | undefined> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbGetAll<T>(storeName: string): Promise<T[]> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const store = tx.objectStore(storeName);
+    const req = store.getAll();
+    req.onsuccess = () => resolve((req.result as T[]) || []);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function idbPut<T>(storeName: string, value: T): Promise<void> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    store.put(value);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbDelete(storeName: string, key: string): Promise<void> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    store.delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function idbClear(storeName: string): Promise<void> {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    const store = tx.objectStore(storeName);
+    store.clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+function normalizeAnswer(answer: string): string {
+  return answer.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+async function decryptAllDocs(key: CryptoKey): Promise<VaultDocument[]> {
+  const encryptedRecords = await idbGetAll<StoredEncryptedDoc>(STORE_DOCS);
+  const documents: VaultDocument[] = [];
+  for (const record of encryptedRecords) {
+    try {
+      const dec = await decryptJSON<VaultDocument>(record.payload, key);
+      documents.push(dec);
+    } catch {
+      // Skip corrupted record if any
+    }
+  }
+  return documents;
+}
+
+export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
+  const existing = await idbGet<VaultMetaRecord>(STORE_META, 'vault_config');
+  if (existing) {
+    // Ensure newer properties have defaults for existing installs
+    let dirty = false;
+    if (existing.settings.pinEnabled === undefined) {
+      existing.settings.pinEnabled = true;
+      dirty = true;
+    }
+    if (existing.hasPinConfigured === undefined) {
+      existing.hasPinConfigured = Boolean(existing.pinHash);
+      dirty = true;
+    }
+    if (!existing.securityQuestion) {
+      existing.securityQuestion = SECURITY_QUESTION_PRESETS[0];
+      existing.recoverySalt = generateSaltBase64();
+      existing.securityAnswerHash = await hashPinVerifier('bandung', existing.recoverySalt);
+      existing.isDefaultSecurityAnswer = true;
+      dirty = true;
+    }
+    if (dirty) {
+      await saveVaultMeta(existing);
+    }
+    return existing;
+  }
+
+  const defaultPin = '123456';
+  const defaultAnswer = 'bandung';
+  const salt = generateSaltBase64();
+  const recoverySalt = generateSaltBase64();
+  const pinHash = await hashPinVerifier(defaultPin, salt);
+  const securityAnswerHash = await hashPinVerifier(defaultAnswer, recoverySalt);
+
+  const masterKeyB64 = await generateMasterKeyBytes();
+  const masterKey = await importMasterKey(masterKeyB64);
+
+  const pinWrapKey = await deriveVaultKey(defaultPin, salt);
+  const recoveryWrapKey = await deriveVaultKey(defaultAnswer, recoverySalt);
+
+  const wrappedKeyByPin = await encryptJSON({ masterKeyB64 }, pinWrapKey);
+  const wrappedKeyByRecovery = await encryptJSON({ masterKeyB64 }, recoveryWrapKey);
+
+  const seed = createInitialSeedData();
+
+  const meta: VaultMetaRecord = {
+    id: 'vault_config',
+    salt,
+    pinHash,
+    isDefaultPin: true,
+    hasPinConfigured: true,
+    wrappedKeyByPin,
+    wrappedKeyByRecovery,
+    securityQuestion: SECURITY_QUESTION_PRESETS[0],
+    recoverySalt,
+    securityAnswerHash,
+    isDefaultSecurityAnswer: true,
+    profile: seed.profile,
+    settings: seed.settings,
+    members: seed.members,
+    widgets: seed.widgets,
+    packages: seed.packages,
+    reminders: [],
+  };
+
+  await idbPut(STORE_META, meta);
+  for (const doc of seed.documents) {
+    await saveEncryptedDocument(doc, masterKey, meta.settings.emergencyEnabled);
+  }
+
+  return meta;
+}
+
+export async function verifyAndUnlockVault(pin: string): Promise<{
+  key: CryptoKey;
+  masterKeyB64: string;
+  meta: VaultMetaRecord;
+  documents: VaultDocument[];
+} | null> {
+  const meta = await ensureVaultInitialized();
+  const candidateHash = await hashPinVerifier(pin, meta.salt);
+  if (candidateHash !== meta.pinHash) {
+    return null;
+  }
+
+  const pinWrapKey = await deriveVaultKey(pin, meta.salt);
+
+  // Backward-compatible migration if older vault lacked wrappedKeyByPin
+  if (!meta.wrappedKeyByPin) {
+    const docs = await decryptAllDocs(pinWrapKey);
+    const masterKeyB64 = await generateMasterKeyBytes();
+    const masterKey = await importMasterKey(masterKeyB64);
+    const wrappedKeyByPin = await encryptJSON({ masterKeyB64 }, pinWrapKey);
+    const recKey = await deriveVaultKey('bandung', meta.recoverySalt);
+    const wrappedKeyByRecovery = await encryptJSON({ masterKeyB64 }, recKey);
+
+    const upgradedMeta: VaultMetaRecord = {
+      ...meta,
+      wrappedKeyByPin,
+      wrappedKeyByRecovery,
+    };
+    await saveVaultMeta(upgradedMeta);
+    await idbClear(STORE_DOCS);
+    for (const d of docs) {
+      await saveEncryptedDocument(d, masterKey, upgradedMeta.settings.emergencyEnabled);
+    }
+    return { key: masterKey, masterKeyB64, meta: upgradedMeta, documents: docs };
+  }
+
+  const { masterKeyB64 } = await decryptJSON<{ masterKeyB64: string }>(
+    meta.wrappedKeyByPin,
+    pinWrapKey
+  );
+  const masterKey = await importMasterKey(masterKeyB64);
+  const documents = await decryptAllDocs(masterKey);
+
+  return { key: masterKey, masterKeyB64, meta, documents };
+}
+
+export async function unlockWithoutPin(): Promise<{
+  key: CryptoKey;
+  masterKeyB64: string;
+  meta: VaultMetaRecord;
+  documents: VaultDocument[];
+} | null> {
+  const meta = await ensureVaultInitialized();
+  if (meta.settings.pinEnabled || !meta.wrappedKeyLocal) {
+    return null;
+  }
+  const localWrapKey = await deriveVaultKey(LOCAL_UNLOCK_SECRET, meta.salt);
+  const { masterKeyB64 } = await decryptJSON<{ masterKeyB64: string }>(
+    meta.wrappedKeyLocal,
+    localWrapKey
+  );
+  const masterKey = await importMasterKey(masterKeyB64);
+  const documents = await decryptAllDocs(masterKey);
+  return { key: masterKey, masterKeyB64, meta, documents };
+}
+
+export async function saveEncryptedDocument(
+  doc: VaultDocument,
+  key: CryptoKey,
+  emergencyEnabled: boolean
+): Promise<void> {
+  const payload = await encryptJSON(doc, key);
+  const record: StoredEncryptedDoc = {
+    id: doc.id,
+    payload,
+    ...(emergencyEnabled && doc.isEmergency && !doc.deletedAt
+      ? {
+          emergencyTitle: doc.title,
+          emergencyDocNumber: doc.docNumber,
+          emergencyPage: doc.pages[0],
+        }
+      : {}),
+  };
+  await idbPut(STORE_DOCS, record);
+}
+
+export async function removeEncryptedDocument(id: string): Promise<void> {
+  await idbDelete(STORE_DOCS, id);
+}
+
+export async function saveVaultMeta(meta: VaultMetaRecord): Promise<void> {
+  await idbPut(STORE_META, meta);
+}
+
+export async function changeVaultPin(
+  newPin: string,
+  masterKeyB64: string,
+  meta: VaultMetaRecord
+): Promise<{ newMeta: VaultMetaRecord }> {
+  const newSalt = generateSaltBase64();
+  const newPinHash = await hashPinVerifier(newPin, newSalt);
+  const pinWrapKey = await deriveVaultKey(newPin, newSalt);
+  const wrappedKeyByPin = await encryptJSON({ masterKeyB64 }, pinWrapKey);
+
+  const newMeta: VaultMetaRecord = {
+    ...meta,
+    salt: newSalt,
+    pinHash: newPinHash,
+    isDefaultPin: false,
+    hasPinConfigured: true,
+    wrappedKeyByPin,
+    wrappedKeyLocal: undefined,
+    settings: {
+      ...meta.settings,
+      pinEnabled: true,
+    },
+  };
+  await saveVaultMeta(newMeta);
+  return { newMeta };
+}
+
+export async function togglePinProtection(
+  enabled: boolean,
+  masterKeyB64: string,
+  meta: VaultMetaRecord,
+  removePinCompletely = false
+): Promise<VaultMetaRecord> {
+  if (!enabled) {
+    const localWrapKey = await deriveVaultKey(LOCAL_UNLOCK_SECRET, meta.salt);
+    const wrappedKeyLocal = await encryptJSON({ masterKeyB64 }, localWrapKey);
+    const nextMeta: VaultMetaRecord = {
+      ...meta,
+      wrappedKeyLocal,
+      ...(removePinCompletely
+        ? {
+            pinHash: '',
+            wrappedKeyByPin: undefined,
+            hasPinConfigured: false,
+            isDefaultPin: false,
+          }
+        : {}),
+      settings: {
+        ...meta.settings,
+        pinEnabled: false,
+      },
+    };
+    await saveVaultMeta(nextMeta);
+    return nextMeta;
+  }
+
+  // Re-enable existing configured PIN
+  const nextMeta: VaultMetaRecord = {
+    ...meta,
+    wrappedKeyLocal: undefined,
+    settings: {
+      ...meta.settings,
+      pinEnabled: true,
+    },
+  };
+  await saveVaultMeta(nextMeta);
+  return nextMeta;
+}
+
+export async function updateSecurityQuestion(
+  question: string,
+  answer: string,
+  masterKeyB64: string,
+  meta: VaultMetaRecord
+): Promise<VaultMetaRecord> {
+  const normalized = normalizeAnswer(answer);
+  const recoverySalt = generateSaltBase64();
+  const securityAnswerHash = await hashPinVerifier(normalized, recoverySalt);
+  const recWrapKey = await deriveVaultKey(normalized, recoverySalt);
+  const wrappedKeyByRecovery = await encryptJSON({ masterKeyB64 }, recWrapKey);
+
+  const nextMeta: VaultMetaRecord = {
+    ...meta,
+    securityQuestion: question.trim(),
+    recoverySalt,
+    securityAnswerHash,
+    wrappedKeyByRecovery,
+    isDefaultSecurityAnswer: false,
+  };
+  await saveVaultMeta(nextMeta);
+  return nextMeta;
+}
+
+export async function resetPinWithSecurityAnswer(
+  answer: string,
+  newPin: string
+): Promise<{
+  key: CryptoKey;
+  masterKeyB64: string;
+  meta: VaultMetaRecord;
+  documents: VaultDocument[];
+} | null> {
+  const meta = await ensureVaultInitialized();
+  const normalized = normalizeAnswer(answer);
+  const candidateHash = await hashPinVerifier(normalized, meta.recoverySalt);
+  if (candidateHash !== meta.securityAnswerHash || !meta.wrappedKeyByRecovery) {
+    return null;
+  }
+
+  const recWrapKey = await deriveVaultKey(normalized, meta.recoverySalt);
+  const { masterKeyB64 } = await decryptJSON<{ masterKeyB64: string }>(
+    meta.wrappedKeyByRecovery,
+    recWrapKey
+  );
+  const masterKey = await importMasterKey(masterKeyB64);
+  const { newMeta } = await changeVaultPin(newPin, masterKeyB64, meta);
+  const documents = await decryptAllDocs(masterKey);
+
+  return { key: masterKey, masterKeyB64, meta: newMeta, documents };
+}
+
+export async function getEmergencyDocsSnapshot(): Promise<
+  { id: string; title: string; docNumber: string; page: string }[]
+> {
+  const meta = await idbGet<VaultMetaRecord>(STORE_META, 'vault_config');
+  if (!meta?.settings.emergencyEnabled) return [];
+  const all = await idbGetAll<StoredEncryptedDoc>(STORE_DOCS);
+  return all
+    .filter((d) => d.emergencyTitle && d.emergencyPage)
+    .map((d) => ({
+      id: d.id,
+      title: d.emergencyTitle!,
+      docNumber: d.emergencyDocNumber || '',
+      page: d.emergencyPage!,
+    }));
+}
+
+export async function exportEncryptedBackup(
+  meta: VaultMetaRecord,
+  documents: VaultDocument[],
+  backupPassword: string
+): Promise<Blob> {
+  const salt = generateSaltBase64();
+  const key = await deriveVaultKey(backupPassword, salt);
+  const payload = await encryptJSON(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      profile: meta.profile,
+      members: meta.members,
+      packages: meta.packages,
+      widgets: meta.widgets,
+      reminders: meta.reminders,
+      documents,
+    },
+    key
+  );
+  const wrapper = {
+    format: 'BRANKASBIRU_ENCRYPTED_BACKUP_V1',
+    salt,
+    payload,
+  };
+  return new Blob([JSON.stringify(wrapper)], { type: 'application/json' });
+}
+
+export async function restoreEncryptedBackup(
+  fileText: string,
+  backupPassword: string,
+  currentKey: CryptoKey,
+  currentMeta: VaultMetaRecord
+): Promise<{
+  meta: VaultMetaRecord;
+  documents: VaultDocument[];
+}> {
+  const parsed = JSON.parse(fileText) as {
+    format: string;
+    salt: string;
+    payload: EncryptedPayload;
+  };
+  if (parsed.format !== 'BRANKASBIRU_ENCRYPTED_BACKUP_V1') {
+    throw new Error('Format file backup tidak dikenali.');
+  }
+  const backupKey = await deriveVaultKey(backupPassword, parsed.salt);
+  const decrypted = await decryptJSON<{
+    profile: UserProfile;
+    members: FamilyMember[];
+    packages: DocumentPackage[];
+    widgets: WidgetConfig[];
+    reminders: CustomReminder[];
+    documents: VaultDocument[];
+  }>(parsed.payload, backupKey);
+
+  const nextMeta: VaultMetaRecord = {
+    ...currentMeta,
+    profile: decrypted.profile || currentMeta.profile,
+    members: decrypted.members || currentMeta.members,
+    packages: decrypted.packages || currentMeta.packages,
+    widgets: decrypted.widgets || currentMeta.widgets,
+    reminders: decrypted.reminders || currentMeta.reminders,
+    settings: {
+      ...currentMeta.settings,
+      lastBackupAt: new Date().toISOString(),
+    },
+  };
+
+  await saveVaultMeta(nextMeta);
+  await idbClear(STORE_DOCS);
+  for (const doc of decrypted.documents) {
+    await saveEncryptedDocument(doc, currentKey, nextMeta.settings.emergencyEnabled);
+  }
+  return { meta: nextMeta, documents: decrypted.documents };
+}
