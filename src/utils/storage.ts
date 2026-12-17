@@ -56,6 +56,7 @@ export interface VaultMetaRecord {
   packages: DocumentPackage[];
   reminders: CustomReminder[];
   signatureDataUrl?: string;
+  onboardingCompleted?: boolean;
 }
 
 export interface StoredEncryptedDoc {
@@ -176,6 +177,14 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
       existing.isDefaultSecurityAnswer = true;
       dirty = true;
     }
+    if (existing.onboardingCompleted === undefined) {
+      const isUncustomizedDefault =
+        existing.isDefaultPin &&
+        existing.profile.nickname === 'Fatur' &&
+        !existing.settings.tourCompleted;
+      existing.onboardingCompleted = !isUncustomizedDefault;
+      dirty = true;
+    }
     if (dirty) {
       await saveVaultMeta(existing);
     }
@@ -218,6 +227,7 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
     widgets: seed.widgets,
     packages: seed.packages,
     reminders: [],
+    onboardingCompleted: false,
   };
 
   await idbPut(STORE_META, meta);
@@ -292,6 +302,62 @@ export async function unlockWithoutPin(): Promise<{
   const masterKey = await importMasterKey(masterKeyB64);
   const documents = await decryptAllDocs(masterKey);
   return { key: masterKey, masterKeyB64, meta, documents };
+}
+
+export async function completeOnboardingSetup(opts: {
+  nickname: string;
+  fullName?: string;
+  customPin?: string | null;
+}): Promise<{
+  key: CryptoKey;
+  masterKeyB64: string;
+  meta: VaultMetaRecord;
+  documents: VaultDocument[];
+}> {
+  const initialMeta = await ensureVaultInitialized();
+  const unlocked = initialMeta.settings.pinEnabled
+    ? (await verifyAndUnlockVault('123456')) || (await unlockWithoutPin())
+    : await unlockWithoutPin();
+
+  if (!unlocked) {
+    throw new Error('Tidak dapat membuka brankas awal.');
+  }
+
+  const trimmedNick = opts.nickname.trim() || 'Pengguna';
+  const trimmedFull = opts.fullName?.trim() || trimmedNick;
+
+  const updatedMembers = unlocked.meta.members.map((m, idx) =>
+    idx === 0 && m.id === 'member-fatur' ? { ...m, name: trimmedNick } : m
+  );
+
+  let nextMeta: VaultMetaRecord = {
+    ...unlocked.meta,
+    profile: {
+      ...unlocked.meta.profile,
+      nickname: trimmedNick,
+      fullName: trimmedFull,
+    },
+    members: updatedMembers,
+    settings: {
+      ...unlocked.meta.settings,
+      tourCompleted: true,
+    },
+    onboardingCompleted: true,
+  };
+
+  if (opts.customPin && /^\d{6}$/.test(opts.customPin)) {
+    const res = await changeVaultPin(opts.customPin, unlocked.masterKeyB64, nextMeta);
+    nextMeta = res.newMeta;
+  } else {
+    nextMeta = await togglePinProtection(false, unlocked.masterKeyB64, nextMeta, true);
+  }
+
+  return {
+    key: unlocked.key,
+    masterKeyB64: unlocked.masterKeyB64,
+    meta: nextMeta,
+    documents: unlocked.documents,
+  };
 }
 
 export async function saveEncryptedDocument(

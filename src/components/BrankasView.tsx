@@ -318,10 +318,10 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
               key={doc.id}
               layout
               onClick={() => onPreviewDoc(doc)}
-              className="softglass rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
+              className="softglass rounded-2xl p-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="h-14 w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
+                <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
                   <img
                     src={doc.pages[0]}
                     alt={doc.title}
@@ -335,14 +335,14 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                   <div className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5">
                     <span>{CATEGORY_LABELS[doc.category][lang]}</span>
                     <span>·</span>
-                    <span className="tabular-nums">{doc.docNumber || '-'}</span>
+                    <span className="tabular-nums break-all">{doc.docNumber || '-'}</span>
                     <span>·</span>
                     <span className="tabular-nums">{doc.pages.length} hal</span>
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+              <div className="ml-auto sm:ml-0 flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -350,7 +350,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     downloadDocumentAsPDF(doc);
                     onNotify(`${doc.title}.pdf diunduh`);
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   PDF
                 </button>
@@ -361,7 +361,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     downloadDocumentAsJPG(doc);
                     onNotify(`${doc.title}.jpg diunduh`);
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  className="min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   JPG
                 </button>

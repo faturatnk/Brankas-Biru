@@ -137,13 +137,13 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                         role="button"
                         tabIndex={0}
                         onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
-                        className="group flex items-center justify-between gap-2 rounded-2xl bg-white/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-2.5 border border-slate-200/60 dark:border-slate-700/50 cursor-pointer transition-all active:scale-[0.98]"
+                        className="group flex items-start sm:items-center justify-between gap-2 rounded-2xl bg-white/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 p-2.5 border border-slate-200/60 dark:border-slate-700/50 cursor-pointer transition-all active:scale-[0.98]"
                       >
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="text-xs font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                             {doc.title}
                           </div>
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate tabular-nums">
+                          <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 break-all tabular-nums">
                             {doc.docNumber || CATEGORY_LABELS[doc.category][lang]}
                           </div>
                         </div>
@@ -242,8 +242,8 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                           onClick={() => onPreviewDoc(doc)}
                           className="rounded-2xl bg-white/70 dark:bg-slate-800/60 p-3 border border-slate-200/60 dark:border-slate-700/50 cursor-pointer hover:bg-white dark:hover:bg-slate-800 transition-colors"
                         >
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                          <div className="flex items-start justify-between gap-2 text-xs">
+                            <span className="min-w-0 flex-1 font-bold text-slate-900 dark:text-slate-100 leading-snug break-words">
                               {doc.title}
                             </span>
                             <span
@@ -325,22 +325,22 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                         key={m.id}
                         type="button"
                         onClick={() => onSelectMember(m.id)}
-                        className={`w-full flex items-center justify-between rounded-2xl px-3 py-2.5 text-xs font-semibold transition-all ${
+                        className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2.5 text-xs font-semibold transition-all ${
                           active
                             ? 'bg-sky-600 text-white shadow-sm'
                             : 'bg-white/70 dark:bg-slate-800/60 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
                         }`}
                       >
-                        <span className="flex items-center gap-2 truncate">
+                        <span className="flex items-center gap-2 min-w-0 flex-1 text-left">
                           <span
                             className="h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0"
                             style={{ backgroundColor: m.color }}
                           >
                             {m.name.charAt(0).toUpperCase()}
                           </span>
-                          <span className="truncate">{m.name}</span>
+                          <span className="leading-snug break-words">{m.name}</span>
                         </span>
-                        <span className="tabular-nums opacity-85">{count}</span>
+                        <span className="shrink-0 tabular-nums opacity-85">{count}</span>
                       </button>
                     );
                   })}

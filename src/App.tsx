@@ -11,14 +11,13 @@ import {
   Search,
   Settings,
   WifiOff,
-  X,
 } from 'lucide-react';
 import { AddDocumentModal } from './components/AddDocumentModal';
+import { AppUpdateModal } from './components/AppUpdateModal';
 import { BerandaView } from './components/BerandaView';
 import { BrankasView } from './components/BrankasView';
 import { DocumentPreviewModal } from './components/DocumentPreviewModal';
-import { MascotSVG } from './components/MascotSVG';
-import { ModalPortal } from './components/ModalPortal';
+import { OnboardingFlow, OnboardingResult } from './components/OnboardingFlow';
 import { PaketView } from './components/PaketView';
 import { PdfStudioModal } from './components/PdfStudioModal';
 import { PengaturanView } from './components/PengaturanView';
@@ -28,6 +27,12 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuickSearchModal } from './components/QuickSearchModal';
 import { ActiveToolModal, AllToolsSheet, ToolKey } from './components/ToolsSheetAndModals';
 import { useOnlineStatus } from './hooks/usePWAInstall';
+import {
+  AvailableAppUpdate,
+  checkForAppUpdate,
+  loadUpdateConfig,
+  subscribePwaUpdateReady,
+} from './utils/appUpdater';
 import { saveBlobCrossPlatform } from './utils/nativeDownload';
 import { PdfToolId } from './utils/pdfStudio';
 import {
@@ -42,6 +47,7 @@ import {
 } from './types/vault';
 import {
   changeVaultPin,
+  completeOnboardingSetup,
   ensureVaultInitialized,
   exportEncryptedBackup,
   removeEncryptedDocument,
@@ -78,6 +84,7 @@ export default function App() {
   const [settingsSubModal, setSettingsSubModal] = useState<'backup' | 'widgets' | null>(null);
   const [showTour, setShowTour] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdate | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const navDragStartRef = useRef<{ x: number; y: number; lastTab: ActiveTab } | null>(null);
 
@@ -214,6 +221,35 @@ export default function App() {
     return () => media.removeEventListener('change', applyTheme);
   }, [meta?.settings.theme]);
 
+  // Auto-check for GitHub APK / PWA updates when unlocked and onboarding is done
+  useEffect(() => {
+    if (isLocked || !meta || !meta.onboardingCompleted) return;
+    let cancelled = false;
+
+    const runUpdateCheck = async () => {
+      const cfg = loadUpdateConfig();
+      if (!cfg.autoCheck) return;
+      const res = await checkForAppUpdate();
+      if (!cancelled && res.update) {
+        setAvailableUpdate(res.update);
+      }
+    };
+
+    const timer = setTimeout(() => {
+      void runUpdateCheck();
+    }, 1800);
+
+    const unsubSw = subscribePwaUpdateReady(() => {
+      void runUpdateCheck();
+    });
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      unsubSw();
+    };
+  }, [isLocked, meta]);
+
   // Global Cmd+K / Ctrl+K shortcut for quick search
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -225,6 +261,21 @@ export default function App() {
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
   }, [isLocked]);
+
+  // Onboarding completion handler
+  const handleCompleteOnboarding = async (result: OnboardingResult) => {
+    const res = await completeOnboardingSetup(result);
+    setVaultKey(res.key);
+    setMasterKeyB64(res.masterKeyB64);
+    setMeta(res.meta);
+    setDocuments(res.documents);
+    setIsLocked(false);
+    notify(
+      res.meta.settings.language === 'id'
+        ? `Selamat datang, ${res.meta.profile.nickname}!`
+        : `Welcome, ${res.meta.profile.nickname}!`
+    );
+  };
 
   // Unlock handler
   const handleUnlockWithPin = async (pin: string): Promise<boolean> => {
@@ -376,6 +427,17 @@ export default function App() {
     );
   }
 
+  if (!meta.onboardingCompleted) {
+    return (
+      <OnboardingFlow
+        lang={lang}
+        initialNickname={meta.profile.nickname}
+        initialFullName={meta.profile.fullName}
+        onComplete={handleCompleteOnboarding}
+      />
+    );
+  }
+
   if (isLocked && meta.settings.pinEnabled) {
     return (
       <PinLockscreen
@@ -480,48 +542,50 @@ export default function App() {
         </aside>
 
         {/* Main Content Viewport */}
-        <div className="flex-1 flex flex-col min-w-0 pb-28 lg:pb-10">
+        <div className="flex-1 flex flex-col min-w-0 pb-[calc(6.75rem+env(safe-area-inset-bottom,0px))] lg:pb-10">
           {/* Compact Top Header */}
-          <header className="px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 pb-2 flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500 dark:text-slate-400 capitalize">
-                {formattedToday}
+          <header className="pt-safe">
+            <div className="px-4 sm:px-6 lg:px-8 pt-3.5 sm:pt-6 pb-2 flex items-center justify-between gap-2 sm:gap-3">
+              <div className="min-w-0 flex-1">
+                <div className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400 capitalize leading-tight">
+                  {formattedToday}
+                </div>
+                <div className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight break-words">
+                  {lang === 'id' ? `Halo, ${meta.profile.nickname}` : `Hello, ${meta.profile.nickname}`}
+                </div>
               </div>
-              <div className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                {lang === 'id' ? `Halo, ${meta.profile.nickname}` : `Hello, ${meta.profile.nickname}`}
-              </div>
-            </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="lg:hidden">
-                <PWAInstallButton compact lang={lang} />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowSearch(true)}
-                aria-label="Pencarian cepat"
-                className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
-              >
-                <Search className="w-5 h-5" />
-              </button>
-              {meta.settings.pinEnabled && meta.hasPinConfigured && (
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <div className="lg:hidden">
+                  <PWAInstallButton compact lang={lang} />
+                </div>
                 <button
                   type="button"
-                  onClick={() => setIsLocked(true)}
-                  aria-label="Kunci Brankas"
-                  className="lg:hidden min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  onClick={() => setShowSearch(true)}
+                  aria-label="Pencarian cepat"
+                  className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
                 >
-                  <Lock className="w-4 h-4" />
+                  <Search className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => selectTab('pengaturan')}
-                aria-label="Pengaturan"
-                className="min-h-[44px] min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
-              >
-                <Settings className="w-5 h-5" />
-              </button>
+                {meta.settings.pinEnabled && meta.hasPinConfigured && (
+                  <button
+                    type="button"
+                    onClick={() => setIsLocked(true)}
+                    aria-label="Kunci Brankas"
+                    className="lg:hidden min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                  >
+                    <Lock className="w-4 h-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => selectTab('pengaturan')}
+                  aria-label="Pengaturan"
+                  className="min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] rounded-2xl softglass flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 active:scale-95 transition-all"
+                >
+                  <Settings className="w-4 h-4 sm:w-5 sm:h-5" />
+                </button>
+              </div>
             </div>
           </header>
 
@@ -653,6 +717,7 @@ export default function App() {
                     onRestoreDeletedDoc={handleRestoreDeletedDoc}
                     onPermanentDeleteDoc={handlePermanentDeleteDoc}
                     onStartTour={() => setShowTour(true)}
+                    onTriggerAppUpdate={(u) => setAvailableUpdate(u)}
                     onNotify={notify}
                   />
                 )}
@@ -669,7 +734,7 @@ export default function App() {
             onTouchStart={handleDockTouchStart}
             onTouchMove={handleDockTouchMove}
             onTouchEnd={handleDockTouchEnd}
-            className="pointer-events-auto w-full max-w-[430px] rounded-full softglass-elevated px-1.5 py-1.5 flex items-center justify-between gap-1 shadow-2xl overflow-visible touch-pan-y select-none"
+            className="pointer-events-auto w-full max-w-[430px] rounded-full softglass-elevated px-1 sm:px-1.5 py-1.5 flex items-center justify-between gap-0.5 sm:gap-1 shadow-2xl overflow-visible touch-pan-y select-none"
           >
             {[
               { id: 'beranda' as ActiveTab, label: lang === 'id' ? 'Beranda' : 'Home', icon: Home },
@@ -683,7 +748,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[46px] px-0.5 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -697,7 +762,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
+                  <span className="relative z-10 text-[10px] sm:text-[11px] font-semibold leading-tight whitespace-nowrap px-0.5">
                     {item.label}
                   </span>
                 </button>
@@ -710,9 +775,9 @@ export default function App() {
               whileTap={{ scale: 0.92 }}
               onClick={() => setShowAddDoc(true)}
               aria-label="Pindai atau tambah dokumen"
-              className="relative z-10 h-[62px] w-[62px] -mt-4 shrink-0 mx-1 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
+              className="relative z-10 h-14 w-14 sm:h-[60px] sm:w-[60px] -mt-3.5 shrink-0 mx-0.5 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
             >
-              <ScanLine className="w-7 h-7" />
+              <ScanLine className="w-6 h-6 sm:w-7 sm:h-7" />
             </motion.button>
 
             {[
@@ -727,7 +792,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[46px] px-0.5 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -741,7 +806,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
+                  <span className="relative z-10 text-[10px] sm:text-[11px] font-semibold leading-tight whitespace-nowrap px-0.5">
                     {item.label}
                   </span>
                 </button>
@@ -845,56 +910,24 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      {/* Feature Tour Modal */}
+      {/* Feature Tour Overlay */}
       <AnimatePresence>
         {showTour && (
-          <ModalPortal>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowTour(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
-            >
-              <motion.div
-                initial={{ scale: 0.94, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.94, opacity: 0 }}
-                onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 sm:p-6 space-y-4 overflow-y-auto"
-              >
-                <div className="flex items-center justify-between">
-                  <h3 className="text-lg font-bold">
-                    {lang === 'id' ? 'Tur Fitur BrankasBiru' : 'BrankasBiru Feature Tour'}
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={() => setShowTour(false)}
-                    className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-                <div className="flex items-center gap-4">
-                  <MascotSVG mood="wave" className="w-16 h-16 shrink-0" />
-                  <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {lang === 'id'
-                      ? 'Semua KTP, KK, Akta, dan Ijazah dienkripsi AES-256 langsung di perangkat Anda. Gunakan Widget Beranda untuk unduh PDF/JPG 1-tap, atau menu Paket untuk menggabung berkas CPNS dan lamaran kerja.'
-                      : 'All IDs and documents are AES-256 encrypted locally. Use Home Widgets for 1-tap PDF/JPG exports or Bundles to merge files.'}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowTour(false)}
-                  className="w-full min-h-[44px] rounded-2xl bg-sky-600 text-white text-sm font-semibold"
-                >
-                  {lang === 'id' ? 'Siap Digunakan' : 'Got It'}
-                </button>
-              </motion.div>
-            </motion.div>
-          </ModalPortal>
+          <OnboardingFlow
+            lang={lang}
+            tourOnly
+            onCloseTour={() => setShowTour(false)}
+            onComplete={async () => setShowTour(false)}
+          />
         )}
       </AnimatePresence>
+
+      {/* In-App Auto-Update Modal */}
+      <AppUpdateModal
+        update={availableUpdate}
+        lang={lang}
+        onClose={() => setAvailableUpdate(null)}
+      />
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -903,7 +936,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] rounded-2xl bg-slate-900/90 dark:bg-sky-600/95 backdrop-blur-md text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] w-max max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900/90 dark:bg-sky-600/95 backdrop-blur-md text-white px-4 py-2.5 text-xs font-semibold text-center leading-snug shadow-xl"
           >
             {toast}
           </motion.div>

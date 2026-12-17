@@ -136,30 +136,30 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
             <button
               type="button"
               onClick={() => onNavigateTab('brankas')}
-              className="py-3.5 px-2 text-center hover:bg-white/10 transition-colors rounded-l-2xl"
+              className="min-w-0 py-3 px-1.5 sm:py-3.5 sm:px-2 text-center hover:bg-white/10 transition-colors rounded-l-2xl"
             >
-              <div className="text-xl sm:text-2xl font-bold tabular-nums">{activeDocs.length}</div>
-              <div className="text-xs text-sky-100/80 mt-0.5">
+              <div className="text-lg sm:text-2xl font-bold tabular-nums">{activeDocs.length}</div>
+              <div className="text-[11px] sm:text-xs text-sky-100/85 mt-0.5 leading-tight break-words">
                 {lang === 'id' ? 'Dokumen' : 'Documents'}
               </div>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('pengaturan')}
-              className="py-3.5 px-2 text-center hover:bg-white/10 transition-colors"
+              className="min-w-0 py-3 px-1.5 sm:py-3.5 sm:px-2 text-center hover:bg-white/10 transition-colors"
             >
-              <div className="text-xl sm:text-2xl font-bold tabular-nums">{members.length}</div>
-              <div className="text-xs text-sky-100/80 mt-0.5">
+              <div className="text-lg sm:text-2xl font-bold tabular-nums">{members.length}</div>
+              <div className="text-[11px] sm:text-xs text-sky-100/85 mt-0.5 leading-tight break-words">
                 {lang === 'id' ? 'Anggota' : 'Members'}
               </div>
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('pengingat')}
-              className="py-3.5 px-2 text-center hover:bg-white/10 transition-colors rounded-r-2xl"
+              className="min-w-0 py-3 px-1.5 sm:py-3.5 sm:px-2 text-center hover:bg-white/10 transition-colors rounded-r-2xl"
             >
-              <div className="text-xl sm:text-2xl font-bold tabular-nums">{soonExpiringCount}</div>
-              <div className="text-xs text-sky-100/80 mt-0.5">
+              <div className="text-lg sm:text-2xl font-bold tabular-nums">{soonExpiringCount}</div>
+              <div className="text-[11px] sm:text-xs text-sky-100/85 mt-0.5 leading-tight break-words">
                 {lang === 'id' ? 'Pengingat' : 'Reminders'}
               </div>
             </button>
@@ -171,16 +171,16 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           initial={{ opacity: 0, y: 12 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.35, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-          className={`lg:col-span-5 rounded-3xl p-5 flex items-center justify-between gap-4 transition-colors ${
+          className={`lg:col-span-5 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-colors ${
             hasBackup
               ? 'softglass'
               : 'bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-700/40 backdrop-blur-xl'
           }`}
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <MascotSVG mood={hasBackup ? 'happy' : 'alert'} className="w-14 h-14 shrink-0" />
-            <div className="min-w-0">
-              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+          <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
+            <MascotSVG mood={hasBackup ? 'happy' : 'alert'} className="w-12 h-12 sm:w-14 sm:h-14 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
                 {hasBackup
                   ? lang === 'id'
                     ? 'Cadangan terenkripsi aktif'
@@ -204,7 +204,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           <button
             type="button"
             onClick={onOpenBackup}
-            className="shrink-0 min-h-[44px] px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-sky-600/20 transition-all whitespace-nowrap"
+            className="w-full sm:w-auto shrink-0 min-h-[42px] sm:min-h-[44px] px-4 py-2 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-95 text-xs sm:text-sm font-semibold text-white shadow-sm shadow-sky-600/20 transition-all whitespace-nowrap"
           >
             Backup
           </button>
@@ -227,7 +227,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 sm:gap-4">
+        <div className="grid grid-cols-4 gap-2 sm:gap-4">
           {[
             {
               label: lang === 'id' ? 'Paket Berkas' : 'Bundles',
@@ -261,14 +261,14 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                 type="button"
                 whileTap={{ scale: 0.94 }}
                 onClick={tool.onClick}
-                className="flex flex-col items-center gap-2 group"
+                className="min-w-0 flex flex-col items-center gap-1.5 sm:gap-2 group"
               >
                 <div
-                  className={`h-14 w-14 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center transition-transform group-hover:-translate-y-0.5 ${tool.tint}`}
+                  className={`h-12 w-12 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center transition-transform group-hover:-translate-y-0.5 ${tool.tint}`}
                 >
-                  <Icon className="w-6 h-6" />
+                  <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
-                <span className="text-xs font-medium text-slate-700 dark:text-slate-300 text-center leading-tight">
+                <span className="w-full text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 text-center leading-tight break-words">
                   {tool.label}
                 </span>
               </motion.button>

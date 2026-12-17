@@ -104,12 +104,12 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           className="w-full max-w-4xl max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
         >
         {/* Top Bar */}
-        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
-          <div className="min-w-0">
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+        <div className="flex items-start sm:items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words">
               {doc.title}
             </h2>
-            <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
+            <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
               <span>{CATEGORY_LABELS[doc.category][lang]}</span>
               <span aria-hidden="true">·</span>
               <span>{owner}</span>
@@ -202,9 +202,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyNumber}
-                className="flex items-center gap-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-sky-500/15 transition-colors tabular-nums max-w-full truncate"
+                className="flex items-center gap-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-800 dark:text-slate-200 hover:bg-sky-500/15 transition-colors tabular-nums max-w-full text-left"
               >
-                <span className="truncate">{doc.docNumber}</span>
+                <span className="break-all">{doc.docNumber}</span>
                 {copied ? (
                   <Check className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                 ) : (

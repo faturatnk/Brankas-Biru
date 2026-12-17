@@ -652,7 +652,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             >
               {lang === 'id' ? 'Ulangi' : 'Retake'}
             </button>
-            <h2 className="text-sm font-bold text-center truncate px-2">
+            <h2 className="text-xs sm:text-sm font-bold text-center leading-tight px-2">
               {lang === 'id' ? 'Auto Crop & Filter CamScanner' : 'Auto Crop & Enhance'}
             </h2>
             <button
@@ -772,7 +772,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             </div>
 
             {/* Filter Presets */}
-            <div className="grid grid-cols-4 gap-2 max-w-lg mx-auto">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 max-w-lg mx-auto">
               {(
                 [
                   { id: 'original', label: lang === 'id' ? 'Asli' : 'Original' },

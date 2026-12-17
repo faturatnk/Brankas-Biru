@@ -597,8 +597,8 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+            <div className="min-w-0 flex-1">
+              <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words">
                 {activeTool === 'hub'
                   ? lang === 'id'
                     ? 'Studio Edit & Konversi PDF'
@@ -607,7 +607,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                   ? activeCatalogMeta?.titleId
                   : activeCatalogMeta?.titleEn}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug">
                 {activeTool === 'hub'
                   ? lang === 'id'
                     ? 'Semua alat olah PDF berjalan offline & privat langsung di perangkat Anda.'
@@ -781,7 +781,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                             />
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug break-words">
                               {doc.title}
                             </div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
@@ -821,8 +821,8 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                           <span className="h-7 w-7 rounded-lg bg-sky-500/15 text-sky-700 dark:text-sky-300 text-xs font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {idx + 1}
                           </span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-slate-900 dark:text-white leading-snug break-words">
                               {src.name}
                             </div>
                             <div className="text-[11px] text-slate-500 tabular-nums">
@@ -1003,8 +1003,8 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                       <div className="h-10 w-10 rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0">
                         <FileText className="w-5 h-5" />
                       </div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      <div className="min-w-0 flex-1">
+                        <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                           {sources[0].name}.pdf
                         </div>
                         <div className="text-xs text-slate-500 tabular-nums">
@@ -1118,7 +1118,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-3 sm:grid-cols-5 gap-2.5 max-h-56 overflow-y-auto p-1">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-2.5 max-h-56 overflow-y-auto p-1">
                         {pageThumbs.map((thumb) => {
                           const checked = selectedJpgPages.includes(thumb.pageNumber);
                           return (

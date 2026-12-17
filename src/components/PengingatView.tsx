@@ -75,7 +75,7 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
           type="date"
           value={dueDate}
           onChange={(e) => setDueDate(e.target.value)}
-          className="min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm"
+          className="w-full sm:w-auto min-w-0 min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm"
         />
         <button
           type="submit"
@@ -106,11 +106,11 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
                 <div
                   key={doc.id}
                   onClick={() => onPreviewDoc(doc)}
-                  className="softglass rounded-2xl p-4 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
+                  className="softglass rounded-2xl p-3.5 sm:p-4 flex items-start sm:items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-start sm:items-center gap-3 min-w-0 flex-1">
                     <div
-                      className={`h-11 w-11 rounded-2xl flex items-center justify-center shrink-0 ${
+                      className={`h-10 w-10 sm:h-11 sm:w-11 rounded-2xl flex items-center justify-center shrink-0 ${
                         urgent
                           ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
                           : 'bg-sky-500/12 text-sky-700 dark:text-sky-300'
@@ -118,8 +118,8 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
                     >
                       <CalendarClock className="w-5 h-5" />
                     </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                         {doc.title}
                       </div>
                       <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -179,9 +179,9 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
                   ) : (
                     <Bell className="w-5 h-5 text-slate-400 shrink-0" />
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <div
-                      className={`text-sm font-semibold truncate ${
+                      className={`text-sm font-semibold leading-snug break-words ${
                         rem.completed
                           ? 'line-through text-slate-400'
                           : 'text-slate-900 dark:text-white'

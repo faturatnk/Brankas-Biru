@@ -132,10 +132,10 @@ export const PaketView: React.FC<PaketViewProps> = ({
       </div>
 
       {/* Mascot Tip Card */}
-      <div className="softglass rounded-3xl p-4 sm:p-5 flex items-center gap-4">
-        <MascotSVG mood="wave" className="w-16 h-16 shrink-0" />
-        <div className="flex-1 rounded-2xl bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200/70 dark:border-sky-800/40 p-3.5">
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+      <div className="softglass rounded-3xl p-4 sm:p-5 flex items-center gap-3 sm:gap-4">
+        <MascotSVG mood="wave" className="w-12 h-12 sm:w-16 sm:h-16 shrink-0" />
+        <div className="min-w-0 flex-1 rounded-2xl bg-sky-50/90 dark:bg-sky-950/40 border border-sky-200/70 dark:border-sky-800/40 p-3 sm:p-3.5">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
             {lang === 'id' ? 'Siap merakit paket berkas!' : 'Ready to assemble bundles!'}
           </h2>
           <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -229,7 +229,7 @@ export const PaketView: React.FC<PaketViewProps> = ({
               >
               <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
                 <div className="min-w-0 pr-2">
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words">
                     {selectedPkg.title}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -290,9 +290,9 @@ export const PaketView: React.FC<PaketViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleDownloadBundlePDF(selectedPkg)}
-                  className="w-full min-h-[48px] rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-sm shadow-sky-600/25 transition-all"
+                  className="w-full min-h-[48px] h-auto py-2.5 px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold text-center leading-snug flex items-center justify-center gap-2 shadow-sm shadow-sky-600/25 transition-all"
                 >
-                  <Download className="w-4 h-4" />
+                  <Download className="w-4 h-4 shrink-0" />
                   <span>
                     {lang === 'id'
                       ? 'Unduh Paket Sebagai Gabungan PDF'

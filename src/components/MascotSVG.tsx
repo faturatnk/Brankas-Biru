@@ -1,7 +1,7 @@
 import React from 'react';
 
 interface MascotSVGProps {
-  mood?: 'happy' | 'alert' | 'wave';
+  mood?: 'happy' | 'alert' | 'wave' | 'shy';
   className?: string;
 }
 
@@ -9,19 +9,23 @@ export const MascotSVG: React.FC<MascotSVGProps> = ({ mood = 'happy', className 
   return (
     <svg viewBox="0 0 96 96" fill="none" className={className} aria-hidden="true">
       {/* Left arm */}
-      <path
-        d={mood === 'alert' ? 'M22 50L13 43' : 'M22 52L13 58'}
-        stroke="#0A58CA"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
+      {mood !== 'shy' && (
+        <path
+          d={mood === 'alert' ? 'M22 50L13 43' : 'M22 52L13 58'}
+          stroke="#0A58CA"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+      )}
       {/* Right arm */}
-      <path
-        d={mood === 'wave' ? 'M74 44L84 32' : 'M74 52L83 58'}
-        stroke="#0A58CA"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-      />
+      {mood !== 'shy' && (
+        <path
+          d={mood === 'wave' ? 'M74 44L84 32' : 'M74 52L83 58'}
+          stroke="#0A58CA"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+        />
+      )}
       {/* Legs */}
       <path d="M38 78V87M58 78V87" stroke="#0A58CA" strokeWidth="3.5" strokeLinecap="round" />
 
@@ -54,6 +58,50 @@ export const MascotSVG: React.FC<MascotSVGProps> = ({ mood = 'happy', className 
             stroke="#0F172A"
             strokeWidth="2.6"
             strokeLinecap="round"
+          />
+        </>
+      ) : mood === 'shy' ? (
+        <>
+          {/* Cheeks and cute smile */}
+          <circle cx="33" cy="45" r="2.8" fill="#93C5FD" opacity="0.85" />
+          <circle cx="63" cy="45" r="2.8" fill="#93C5FD" opacity="0.85" />
+          <path
+            d="M43 46.5C45.5 49.5 50.5 49.5 53 46.5"
+            stroke="#0F172A"
+            strokeWidth="2.8"
+            strokeLinecap="round"
+          />
+          {/* Left arm & hand covering left eye */}
+          <path
+            d="M23 51C16 44 20 35 34 36.5"
+            stroke="#0A58CA"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+          <ellipse
+            cx="38"
+            cy="37.5"
+            rx="7"
+            ry="5.5"
+            fill="#DBEAFE"
+            stroke="#0A58CA"
+            strokeWidth="3"
+          />
+          {/* Right arm & hand covering right eye */}
+          <path
+            d="M73 51C80 44 76 35 62 36.5"
+            stroke="#0A58CA"
+            strokeWidth="3.5"
+            strokeLinecap="round"
+          />
+          <ellipse
+            cx="58"
+            cy="37.5"
+            rx="7"
+            ry="5.5"
+            fill="#DBEAFE"
+            stroke="#0A58CA"
+            strokeWidth="3"
           />
         </>
       ) : (

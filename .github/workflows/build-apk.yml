@@ -16,7 +16,7 @@ permissions:
 
 concurrency:
   group: brankasbiru-auto-update-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-android-apk:
@@ -47,6 +47,10 @@ jobs:
         run: npm install --legacy-peer-deps
 
       - name: Build web bundle
+        env:
+          VITE_APP_VERSION: 1.0.${{ github.run_number }}
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
+          VITE_GITHUB_REPO: ${{ github.repository }}
         run: npm run build
 
       - name: Add or sync Android Capacitor project
@@ -68,7 +72,8 @@ jobs:
               "android.permission.CAMERA",
               "android.permission.READ_MEDIA_IMAGES",
               "android.permission.READ_EXTERNAL_STORAGE",
-              "android.permission.WRITE_EXTERNAL_STORAGE"
+              "android.permission.WRITE_EXTERNAL_STORAGE",
+              "android.permission.REQUEST_INSTALL_PACKAGES"
             ];
             for (const perm of permissions) {
               if (!xml.includes(perm)) {
@@ -103,6 +108,199 @@ jobs:
             ].join("\n");
             fs.mkdirSync("android/app/src/main/res/values", { recursive: true });
             fs.writeFileSync("android/app/src/main/res/values/ic_launcher_background.xml", bgXml, "utf8");
+
+            // 4. Native in-app APK updater plugin (ApkInstallerPlugin.java + MainActivity.java)
+            const javaDir = "android/app/src/main/java/com/brankasbiru/app";
+            fs.mkdirSync(javaDir, { recursive: true });
+
+            const pluginJava = [
+              "package com.brankasbiru.app;",
+              "",
+              "import android.content.Intent;",
+              "import android.net.Uri;",
+              "import android.os.Build;",
+              "import android.provider.Settings;",
+              "import androidx.core.content.FileProvider;",
+              "import com.getcapacitor.JSObject;",
+              "import com.getcapacitor.Plugin;",
+              "import com.getcapacitor.PluginCall;",
+              "import com.getcapacitor.PluginMethod;",
+              "import com.getcapacitor.annotation.CapacitorPlugin;",
+              "import java.io.BufferedInputStream;",
+              "import java.io.File;",
+              "import java.io.FileOutputStream;",
+              "import java.io.InputStream;",
+              "import java.net.HttpURLConnection;",
+              "import java.net.URL;",
+              "",
+              "@CapacitorPlugin(name = \"ApkInstaller\")",
+              "public class ApkInstallerPlugin extends Plugin {",
+              "",
+              "    @PluginMethod",
+              "    public void canRequestPackageInstalls(PluginCall call) {",
+              "        boolean allowed = true;",
+              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {",
+              "            allowed = getContext().getPackageManager().canRequestPackageInstalls();",
+              "        }",
+              "        JSObject res = new JSObject();",
+              "        res.put(\"allowed\", allowed);",
+              "        call.resolve(res);",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void installDownloadedApk(PluginCall call) {",
+              "        String fileName = call.getString(\"fileName\", \"BrankasBiru-update.apk\");",
+              "        File apkFile = new File(getContext().getCacheDir(), fileName);",
+              "        if (!apkFile.exists()) {",
+              "            call.reject(\"File APK pembaruan tidak ditemukan.\");",
+              "            return;",
+              "        }",
+              "        launchInstaller(apkFile, fileName, call);",
+              "    }",
+              "",
+              "    @PluginMethod",
+              "    public void downloadAndInstallApk(PluginCall call) {",
+              "        String urlStr = call.getString(\"url\");",
+              "        if (urlStr == null || urlStr.isEmpty()) {",
+              "            call.reject(\"URL unduhan APK kosong.\");",
+              "            return;",
+              "        }",
+              "        final String fileName = call.getString(\"fileName\", \"BrankasBiru-update.apk\");",
+              "        final String token = call.getString(\"token\", \"\");",
+              "",
+              "        new Thread(() -> {",
+              "            HttpURLConnection conn = null;",
+              "            try {",
+              "                String currentUrl = urlStr;",
+              "                int redirects = 0;",
+              "                while (redirects < 6) {",
+              "                    URL url = new URL(currentUrl);",
+              "                    conn = (HttpURLConnection) url.openConnection();",
+              "                    conn.setInstanceFollowRedirects(false);",
+              "                    conn.setConnectTimeout(15000);",
+              "                    conn.setReadTimeout(30000);",
+              "                    conn.setRequestProperty(\"User-Agent\", \"BrankasBiru-Updater\");",
+              "                    String host = url.getHost() != null ? url.getHost().toLowerCase() : \"\";",
+              "                    if (token != null && !token.isEmpty() && (host.contains(\"github.com\") || host.contains(\"api.github.com\"))) {",
+              "                        conn.setRequestProperty(\"Authorization\", \"Bearer \" + token);",
+              "                        conn.setRequestProperty(\"Accept\", \"application/octet-stream\");",
+              "                    }",
+              "                    int code = conn.getResponseCode();",
+              "                    if (code >= 300 && code < 400) {",
+              "                        String loc = conn.getHeaderField(\"Location\");",
+              "                        conn.disconnect();",
+              "                        if (loc == null || loc.isEmpty()) {",
+              "                            throw new Exception(\"Redirect tanpa tujuan.\");",
+              "                        }",
+              "                        currentUrl = loc;",
+              "                        redirects++;",
+              "                        continue;",
+              "                    }",
+              "                    break;",
+              "                }",
+              "",
+              "                int status = conn.getResponseCode();",
+              "                if (status < 200 || status >= 300) {",
+              "                    throw new Exception(\"Gagal mengunduh APK (HTTP \" + status + \")\");",
+              "                }",
+              "",
+              "                long totalBytes = conn.getContentLengthLong();",
+              "                File outFile = new File(getContext().getCacheDir(), fileName);",
+              "                try (InputStream in = new BufferedInputStream(conn.getInputStream());",
+              "                     FileOutputStream out = new FileOutputStream(outFile)) {",
+              "                    byte[] buf = new byte[16384];",
+              "                    long received = 0;",
+              "                    long lastEmit = 0;",
+              "                    int read;",
+              "                    while ((read = in.read(buf)) != -1) {",
+              "                        out.write(buf, 0, read);",
+              "                        received += read;",
+              "                        long now = System.currentTimeMillis();",
+              "                        if (now - lastEmit > 120) {",
+              "                            lastEmit = now;",
+              "                            emitProgress(received, totalBytes);",
+              "                        }",
+              "                    }",
+              "                    out.flush();",
+              "                    emitProgress(received, totalBytes > 0 ? totalBytes : received);",
+              "                }",
+              "",
+              "                launchInstaller(outFile, fileName, call);",
+              "            } catch (Exception e) {",
+              "                call.reject(e.getMessage() != null ? e.getMessage() : \"Gagal mengunduh pembaruan.\");",
+              "            } finally {",
+              "                if (conn != null) conn.disconnect();",
+              "            }",
+              "        }).start();",
+              "    }",
+              "",
+              "    private void emitProgress(long received, long total) {",
+              "        int pct = total > 0 ? (int) Math.min(99, (received * 100L) / total) : 50;",
+              "        JSObject ev = new JSObject();",
+              "        ev.put(\"progress\", pct);",
+              "        ev.put(\"receivedBytes\", received);",
+              "        ev.put(\"totalBytes\", total);",
+              "        notifyListeners(\"downloadProgress\", ev);",
+              "    }",
+              "",
+              "    private void launchInstaller(File apkFile, String fileName, PluginCall call) {",
+              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !getContext().getPackageManager().canRequestPackageInstalls()) {",
+              "            getActivity().runOnUiThread(() -> {",
+              "                Intent permIntent = new Intent(",
+              "                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,",
+              "                    Uri.parse(\"package:\" + getContext().getPackageName())",
+              "                );",
+              "                permIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);",
+              "                getContext().startActivity(permIntent);",
+              "                JSObject res = new JSObject();",
+              "                res.put(\"installLaunched\", false);",
+              "                res.put(\"needsInstallPermission\", true);",
+              "                res.put(\"fileName\", fileName);",
+              "                call.resolve(res);",
+              "            });",
+              "            return;",
+              "        }",
+              "",
+              "        getActivity().runOnUiThread(() -> {",
+              "            Uri apkUri = FileProvider.getUriForFile(",
+              "                getContext(),",
+              "                getContext().getPackageName() + \".fileprovider\",",
+              "                apkFile",
+              "            );",
+              "            Intent installIntent = new Intent(Intent.ACTION_VIEW);",
+              "            installIntent.setDataAndType(apkUri, \"application/vnd.android.package-archive\");",
+              "            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);",
+              "            getContext().startActivity(installIntent);",
+              "            JSObject res = new JSObject();",
+              "            res.put(\"installLaunched\", true);",
+              "            res.put(\"needsInstallPermission\", false);",
+              "            res.put(\"fileName\", fileName);",
+              "            call.resolve(res);",
+              "        });",
+              "    }",
+              "}",
+              ""
+            ].join("\n");
+            fs.writeFileSync(`${javaDir}/ApkInstallerPlugin.java`, pluginJava, "utf8");
+
+            const mainActivityJava = [
+              "package com.brankasbiru.app;",
+              "",
+              "import android.os.Bundle;",
+              "import androidx.activity.EdgeToEdge;",
+              "import com.getcapacitor.BridgeActivity;",
+              "",
+              "public class MainActivity extends BridgeActivity {",
+              "    @Override",
+              "    protected void onCreate(Bundle savedInstanceState) {",
+              "        registerPlugin(ApkInstallerPlugin.class);",
+              "        super.onCreate(savedInstanceState);",
+              "        EdgeToEdge.enable(this);",
+              "    }",
+              "}",
+              ""
+            ].join("\n");
+            fs.writeFileSync(`${javaDir}/MainActivity.java`, mainActivityJava, "utf8");
           '
           sudo apt-get update && sudo apt-get install -y imagemagick || true
           if [ -f "public/pwa-512x512.png" ]; then
@@ -208,6 +406,9 @@ jobs:
       - name: Build web bundle for GitHub Pages
         env:
           VITE_BASE_PATH: ${{ github.event.repository.name == format('{0}.github.io', github.repository_owner) && '/' || format('/{0}/', github.event.repository.name) }}
+          VITE_APP_VERSION: 1.0.${{ github.run_number }}
+          VITE_BUILD_NUMBER: ${{ github.run_number }}
+          VITE_GITHUB_REPO: ${{ github.repository }}
         run: npm run build
 
       - name: Setup Pages

@@ -89,7 +89,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                   onClose();
                   onPreviewDoc(doc);
                 }}
-                className="flex items-center justify-between gap-3 rounded-2xl p-2.5 hover:bg-sky-500/10 cursor-pointer transition-colors"
+                className="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl p-2.5 hover:bg-sky-500/10 cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="h-12 w-12 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
@@ -100,17 +100,18 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                     />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                    <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                       {doc.title}
                     </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                      {CATEGORY_LABELS[doc.category][lang]} ·{' '}
-                      <span className="tabular-nums">{doc.docNumber || '-'}</span>
+                    <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 flex flex-wrap items-center gap-x-1.5">
+                      <span>{CATEGORY_LABELS[doc.category][lang]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="tabular-nums break-all">{doc.docNumber || '-'}</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1 shrink-0">
+                <div className="ml-auto sm:ml-0 flex items-center gap-1 shrink-0">
                   <button
                     type="button"
                     onClick={(e) => {

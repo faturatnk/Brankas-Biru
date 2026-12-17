@@ -188,7 +188,7 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
                   {lang === 'id' ? 'Buka Studio PDF' : 'Open PDF Studio'}
                 </button>
               </div>
-              <div className="grid grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                 {PDF_TOOLS_CATALOG.map((pdfTool) => {
                   const Icon = pdfTool.icon;
                   return (
@@ -199,14 +199,14 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
                         onClose();
                         onSelectPdfTool(pdfTool.id);
                       }}
-                      className="flex flex-col items-center gap-1.5 group"
+                      className="min-w-0 flex flex-col items-center gap-1.5 group"
                     >
                       <div
-                        className={`h-13 w-13 rounded-2xl flex items-center justify-center group-active:scale-95 transition-transform ${pdfTool.accentClass}`}
+                        className={`h-12 w-12 sm:h-13 sm:w-13 rounded-2xl flex items-center justify-center group-active:scale-95 transition-transform ${pdfTool.accentClass}`}
                       >
                         <Icon className="w-5 h-5" />
                       </div>
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 text-center leading-tight">
+                      <span className="w-full text-[11px] font-medium text-slate-700 dark:text-slate-300 text-center leading-tight break-words">
                         {lang === 'id' ? pdfTool.titleId : pdfTool.titleEn}
                       </span>
                     </button>
@@ -219,14 +219,14 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
                       key={tool.label}
                       type="button"
                       onClick={tool.onClick}
-                      className="flex flex-col items-center gap-1.5 group"
+                      className="min-w-0 flex flex-col items-center gap-1.5 group"
                     >
                       <div
-                        className={`h-13 w-13 rounded-2xl flex items-center justify-center group-active:scale-95 transition-transform ${tool.accentClass}`}
+                        className={`h-12 w-12 sm:h-13 sm:w-13 rounded-2xl flex items-center justify-center group-active:scale-95 transition-transform ${tool.accentClass}`}
                       >
                         <Icon className="w-5 h-5" />
                       </div>
-                      <span className="text-[11px] font-medium text-slate-700 dark:text-slate-300 text-center leading-tight">
+                      <span className="w-full text-[11px] font-medium text-slate-700 dark:text-slate-300 text-center leading-tight break-words">
                         {tool.label}
                       </span>
                     </button>
@@ -458,7 +458,7 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                       key={doc.id}
                       className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white/70 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -467,11 +467,11 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                               checked ? prev.filter((id) => id !== doc.id) : [...prev, doc.id]
                             )
                           }
-                          className="rounded text-sky-600"
+                          className="rounded text-sky-600 shrink-0"
                         />
-                        <span className="text-sm font-semibold truncate">{doc.title}</span>
+                        <span className="text-sm font-semibold leading-snug break-words">{doc.title}</span>
                       </div>
-                      <span className="text-xs text-slate-500 tabular-nums">{doc.pages.length} hal</span>
+                      <span className="text-xs text-slate-500 tabular-nums shrink-0">{doc.pages.length} hal</span>
                     </label>
                   );
                 })}
@@ -879,8 +879,8 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                         >
                           {m.name.charAt(0).toUpperCase()}
                         </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                             {m.name}
                           </div>
                           <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1034,8 +1034,8 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                           }}
                           className="w-full p-3 rounded-2xl bg-white/75 dark:bg-slate-800/65 border border-slate-200/70 dark:border-slate-700/50 flex items-center justify-between gap-3 text-left hover:bg-white dark:hover:bg-slate-800"
                         >
-                          <div className="min-w-0">
-                            <div className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                               {doc.title}
                             </div>
                             <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
@@ -1174,7 +1174,7 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                         key={doc.id}
                         className="flex items-center justify-between gap-3 p-2.5 rounded-2xl bg-white/75 dark:bg-slate-800/65 border border-slate-200/70 dark:border-slate-700/50 cursor-pointer"
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           <input
                             type="checkbox"
                             checked={checked}
@@ -1183,10 +1183,10 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                                 checked ? prev.filter((id) => id !== doc.id) : [...prev, doc.id]
                               )
                             }
-                            className="rounded text-sky-600"
+                            className="rounded text-sky-600 shrink-0"
                           />
-                          <div className="min-w-0">
-                            <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white truncate">
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
                               {doc.title}
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-slate-400">
