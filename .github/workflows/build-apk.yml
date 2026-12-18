@@ -46,9 +46,15 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Read app version from package.json
+        id: app_meta
+        run: |
+          APP_VER=$(node -p "require('./package.json').version")
+          echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
+
       - name: Build web bundle
         env:
-          VITE_APP_VERSION: 1.0.${{ github.run_number }}
+          VITE_APP_VERSION: ${{ steps.app_meta.outputs.version }}
           VITE_BUILD_NUMBER: ${{ github.run_number }}
           VITE_GITHUB_REPO: ${{ github.repository }}
         run: npm run build
@@ -99,10 +105,11 @@ jobs:
 
             const gradlePath = "android/app/build.gradle";
             if (fs.existsSync(gradlePath)) {
+              const pkgVer = JSON.parse(fs.readFileSync("package.json", "utf8")).version || "1.0.0";
               const runNum = process.env.GITHUB_RUN_NUMBER || "1";
               let gradle = fs.readFileSync(gradlePath, "utf8");
               gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
-              gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "1.0.${runNum}"`);
+              gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "${pkgVer}"`);
               if (fs.existsSync("android/app/debug-signing.p12") && !gradle.includes("debug-signing.p12")) {
                 const signingBlock = [
                   "    signingConfigs {",
@@ -359,90 +366,17 @@ jobs:
             ].join("\n");
             fs.writeFileSync(`${javaDir}/ApkInstallerPlugin.java`, pluginJava, "utf8");
 
-            const systemBarsPluginJava = [
-              "package com.brankasbiru.app;",
-              "",
-              "import android.graphics.Color;",
-              "import android.os.Build;",
-              "import android.view.Window;",
-              "import androidx.core.view.WindowCompat;",
-              "import androidx.core.view.WindowInsetsControllerCompat;",
-              "import com.getcapacitor.Plugin;",
-              "import com.getcapacitor.PluginCall;",
-              "import com.getcapacitor.PluginMethod;",
-              "import com.getcapacitor.annotation.CapacitorPlugin;",
-              "",
-              "@CapacitorPlugin(name = \"SystemBars\")",
-              "public class SystemBarsPlugin extends Plugin {",
-              "",
-              "    @PluginMethod",
-              "    public void sync(PluginCall call) {",
-              "        String hexColor = call.getString(\"statusBarColor\", \"#F2F6FC\");",
-              "        boolean isLightStatusBar = call.getBoolean(\"isLightStatusBar\", true);",
-              "        boolean isLightNavBar = call.getBoolean(\"isLightNavBar\", true);",
-              "        if (getActivity() == null) {",
-              "            call.resolve();",
-              "            return;",
-              "        }",
-              "        getActivity().runOnUiThread(() -> {",
-              "            try {",
-              "                Window window = getActivity().getWindow();",
-              "                WindowCompat.setDecorFitsSystemWindows(window, false);",
-              "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {",
-              "                    window.setNavigationBarContrastEnforced(false);",
-              "                    window.setStatusBarContrastEnforced(false);",
-              "                }",
-              "                window.setStatusBarColor(Color.parseColor(hexColor));",
-              "                window.setNavigationBarColor(Color.TRANSPARENT);",
-              "                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());",
-              "                if (controller != null) {",
-              "                    controller.setAppearanceLightStatusBars(isLightStatusBar);",
-              "                    controller.setAppearanceLightNavigationBars(isLightNavBar);",
-              "                }",
-              "            } catch (Exception ignored) {",
-              "            }",
-              "            call.resolve();",
-              "        });",
-              "    }",
-              "}",
-              ""
-            ].join("\n");
-            fs.writeFileSync(`${javaDir}/SystemBarsPlugin.java`, systemBarsPluginJava, "utf8");
-
             const mainActivityJava = [
               "package com.brankasbiru.app;",
               "",
-              "import android.content.res.Configuration;",
-              "import android.graphics.Color;",
-              "import android.os.Build;",
               "import android.os.Bundle;",
-              "import android.view.Window;",
-              "import androidx.activity.EdgeToEdge;",
-              "import androidx.core.view.WindowCompat;",
-              "import androidx.core.view.WindowInsetsControllerCompat;",
               "import com.getcapacitor.BridgeActivity;",
               "",
               "public class MainActivity extends BridgeActivity {",
               "    @Override",
               "    protected void onCreate(Bundle savedInstanceState) {",
               "        registerPlugin(ApkInstallerPlugin.class);",
-              "        registerPlugin(SystemBarsPlugin.class);",
               "        super.onCreate(savedInstanceState);",
-              "        EdgeToEdge.enable(this);",
-              "        Window window = getWindow();",
-              "        WindowCompat.setDecorFitsSystemWindows(window, false);",
-              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {",
-              "            window.setNavigationBarContrastEnforced(false);",
-              "            window.setStatusBarContrastEnforced(false);",
-              "        }",
-              "        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;",
-              "        window.setStatusBarColor(Color.parseColor(night ? \"#070D19\" : \"#F2F6FC\"));",
-              "        window.setNavigationBarColor(Color.TRANSPARENT);",
-              "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());",
-              "        if (controller != null) {",
-              "            controller.setAppearanceLightStatusBars(!night);",
-              "            controller.setAppearanceLightNavigationBars(!night);",
-              "        }",
               "    }",
               "}",
               ""
@@ -505,7 +439,7 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BrankasBiru-APK-v1.0.${{ github.run_number }}
+          name: BrankasBiru-APK-v${{ steps.app_meta.outputs.version }}-build${{ github.run_number }}
           path: release-apk/*.apk
           retention-days: 30
 
@@ -522,11 +456,12 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest' }}
-          name: BrankasBiru v1.0.${{ github.run_number }} (Terbaru)
+          name: BrankasBiru v${{ steps.app_meta.outputs.version }} (Build #${{ github.run_number }})
           body: |
-            Update otomatis dari commit `${{ github.sha }}` (branch `${{ github.ref_name }}`).
-            Unduh file **BrankasBiru-debug.apk** di bawah ini untuk langsung memasang pembaruan di perangkat Android.
+            Update otomatis Build #${{ github.run_number }} dari commit `${{ github.sha }}` (branch `${{ github.ref_name }}`).
+            Unduh langsung file **.apk** (**BrankasBiru-debug.apk**) pada bagian **Assets** di bawah ini (bukan *Source code (zip)*).
           make_latest: true
+          overwrite_files: true
           files: release-apk/*.apk
 
   deploy-web-pages:
@@ -550,10 +485,16 @@ jobs:
       - name: Install dependencies
         run: npm install --legacy-peer-deps
 
+      - name: Read app version from package.json
+        id: app_meta
+        run: |
+          APP_VER=$(node -p "require('./package.json').version")
+          echo "version=${APP_VER}" >> "$GITHUB_OUTPUT"
+
       - name: Build web bundle for GitHub Pages
         env:
           VITE_BASE_PATH: ${{ github.event.repository.name == format('{0}.github.io', github.repository_owner) && '/' || format('/{0}/', github.event.repository.name) }}
-          VITE_APP_VERSION: 1.0.${{ github.run_number }}
+          VITE_APP_VERSION: ${{ steps.app_meta.outputs.version }}
           VITE_BUILD_NUMBER: ${{ github.run_number }}
           VITE_GITHUB_REPO: ${{ github.repository }}
         run: npm run build

@@ -161,10 +161,15 @@ function parseVersionNumbers(versionStr: string): number[] {
 }
 
 export function extractBuildNumberFromText(text: string): number {
-  const match = text.match(/v?1\.0\.(\d+)/i) || text.match(/build[-_\s#]*(\d+)/i);
-  if (match) {
-    const num = parseInt(match[1], 10);
-    if (Number.isFinite(num)) return num;
+  const buildMatch = text.match(/build[-_\s#]+(\d+)/i);
+  if (buildMatch) {
+    const num = parseInt(buildMatch[1], 10);
+    if (Number.isFinite(num) && num > 0) return num;
+  }
+  const legacyMatch = text.match(/v?1\.0\.(\d+)/i);
+  if (legacyMatch) {
+    const num = parseInt(legacyMatch[1], 10);
+    if (Number.isFinite(num) && num > 0) return num;
   }
   return 0;
 }

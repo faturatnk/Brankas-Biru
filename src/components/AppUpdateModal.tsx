@@ -13,6 +13,7 @@ import {
   AvailableAppUpdate,
   checkNativeInstallPermissionAllowed,
   CURRENT_APP_VERSION,
+  CURRENT_BUILD_NUMBER,
   downloadAndInstallInAppUpdate,
   markUpdateDismissed,
   retryInstallDownloadedApk,
@@ -172,7 +173,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                     {lang === 'id' ? 'Pembaruan Aplikasi Tersedia' : 'App Update Available'}
                   </h3>
                   <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                    v{CURRENT_APP_VERSION} → v{update.latestVersion}
+                    {update.latestVersion === CURRENT_APP_VERSION && update.buildNumber > 0
+                      ? `v${CURRENT_APP_VERSION} (Build #${CURRENT_BUILD_NUMBER || 1} → #${update.buildNumber})`
+                      : `v${CURRENT_APP_VERSION} → v${update.latestVersion}`}
                     {update.apkSizeBytes ? ` · ${formatBytes(update.apkSizeBytes)}` : ''}
                   </p>
                 </div>

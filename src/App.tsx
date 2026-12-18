@@ -70,7 +70,6 @@ import {
 import { saveBlobCrossPlatform } from './utils/nativeDownload';
 import { OCRReadResult } from './utils/ocrReader';
 import { PdfToolId } from './utils/pdfStudio';
-import { syncSystemBars } from './utils/systemBars';
 import {
   ActiveTab,
   CustomReminder,
@@ -277,7 +276,7 @@ export default function App() {
       });
   }, []);
 
-  // Auto Dark Mode + Theme & System Status/Nav Bar sync
+  // Auto Dark Mode
   useEffect(() => {
     const theme = meta?.settings.theme || 'auto';
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -285,33 +284,12 @@ export default function App() {
     const applyTheme = () => {
       const shouldDark = theme === 'dark' || (theme === 'auto' && media.matches);
       document.documentElement.classList.toggle('dark', shouldDark);
-
-      let statusColor = shouldDark ? '#070D19' : '#F2F6FC';
-      let isLightContent = shouldDark;
-
-      if (showDirectScanner) {
-        statusColor = '#050914';
-        isLightContent = true;
-      } else if (meta && isLocked && meta.settings.pinEnabled && meta.onboardingCompleted && !showTour) {
-        statusColor = '#082454';
-        isLightContent = true;
-      }
-
-      void syncSystemBars({ color: statusColor, isLightContent });
     };
 
     applyTheme();
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
-  }, [
-    meta?.settings.theme,
-    meta?.onboardingCompleted,
-    meta?.settings.pinEnabled,
-    isLocked,
-    showTour,
-    showDirectScanner,
-    meta,
-  ]);
+  }, [meta?.settings.theme]);
 
   // Auto-check for GitHub APK / PWA updates when unlocked and onboarding is done
   useEffect(() => {
@@ -762,7 +740,7 @@ export default function App() {
         <div className="flex-1 flex flex-col min-w-0 pb-28 lg:pb-10">
           {/* Compact Top Header */}
           <header
-            className={`px-4 sm:px-6 lg:px-8 pt-[calc(env(safe-area-inset-top,0px)+1rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.5rem)] flex items-center justify-between gap-3 z-20 transition-colors ${
+            className={`px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 flex items-center justify-between gap-3 z-20 transition-colors ${
               activeTab !== 'beranda'
                 ? 'sticky top-0 pb-3 bg-[#F2F6FC] dark:bg-[#070D19]'
                 : 'relative pb-2'
