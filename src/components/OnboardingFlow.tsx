@@ -353,8 +353,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   const currentSlide = slides[slideIdx];
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] overflow-y-auto bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100">
-      <div className="relative z-10 min-h-full max-w-lg mx-auto px-4 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+0.875rem)] sm:pt-[calc(env(safe-area-inset-top,0px)+1.25rem)] pb-[calc(env(safe-area-inset-bottom,0px)+1rem)] sm:pb-6 flex flex-col">
+    <div className="fixed inset-0 z-50 h-[100dvh] overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100">
+      <div className="relative z-10 h-full min-h-0 [@media(max-height:560px)]:h-auto [@media(max-height:560px)]:min-h-[100dvh] max-w-lg mx-auto px-4 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+clamp(0.65rem,1.6dvh,1.25rem))] pb-[calc(env(safe-area-inset-bottom,0px)+clamp(0.75rem,1.8dvh,1.35rem))] flex flex-col">
         <AnimatePresence mode="wait">
           {/* PHASE 1: WELCOME FEATURE CAROUSEL */}
           {phase === 'welcome' && (
@@ -364,7 +364,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, x: -24 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex-1 flex flex-col justify-between gap-4 sm:gap-5"
+              className="flex-1 min-h-0 flex flex-col justify-between gap-[clamp(0.5rem,1.5dvh,1.1rem)]"
             >
               {/* Top Header */}
               <div className="flex items-center justify-between shrink-0">
@@ -372,16 +372,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <img
                     src="/icon.svg"
                     alt="BrankasBiru"
-                    className="h-9 w-9 rounded-xl shadow-sm shrink-0"
+                    className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl shadow-sm shrink-0"
                   />
-                  <span className="text-base font-bold tracking-tight text-slate-900 dark:text-white">
+                  <span className="text-[15px] sm:text-base font-bold tracking-tight text-slate-900 dark:text-white">
                     BrankasBiru
                   </span>
                 </div>
                 <button
                   type="button"
                   onClick={handleSkipWelcome}
-                  className="min-h-[44px] px-3 -mr-2 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 active:scale-95 transition-all shrink-0"
+                  className="min-h-[42px] px-3 -mr-2 rounded-xl text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 active:scale-95 transition-all shrink-0"
                 >
                   {lang === 'id' ? 'Lewati' : 'Skip'}
                 </button>
@@ -389,7 +389,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
               {/* Swipeable Slide Content */}
               <div
-                className="flex-1 flex flex-col justify-center"
+                className="flex-1 min-h-0 flex flex-col justify-center"
                 onTouchStart={(e) => {
                   const t = e.touches[0];
                   if (t) touchStartRef.current = { x: t.clientX, y: t.clientY };
@@ -414,23 +414,23 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: slideDir * -28 }}
                     transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                    className="space-y-4 sm:space-y-5"
+                    className="space-y-[clamp(0.65rem,1.8dvh,1.25rem)]"
                   >
                     {/* Visual Hero Stage */}
-                    <div className="relative rounded-3xl softglass-elevated p-4 sm:p-5 overflow-hidden">
+                    <div className="relative rounded-3xl softglass-elevated p-[clamp(0.75rem,2dvh,1.25rem)] overflow-hidden">
 
                       {slideIdx === 0 && (
-                        <div className="relative flex flex-col items-center gap-3.5">
-                          <div className="relative flex items-center justify-center w-full max-w-[330px] h-[148px] sm:h-[164px]">
-                            <div className="h-28 w-28 sm:h-32 sm:w-32 rounded-full bg-gradient-to-br from-sky-500/20 to-blue-600/10 border border-sky-400/25 flex items-center justify-center">
-                              <MascotSVG mood="wave" className="w-22 h-22 sm:w-24 sm:h-24 drop-shadow-sm" />
+                        <div className="relative flex flex-col items-center gap-[clamp(0.5rem,1.4dvh,0.875rem)]">
+                          <div className="relative flex items-center justify-center w-full max-w-[330px] h-[clamp(118px,19dvh,164px)]">
+                            <div className="h-[clamp(96px,14.5dvh,128px)] w-[clamp(96px,14.5dvh,128px)] rounded-full bg-gradient-to-br from-sky-500/20 to-blue-600/10 border border-sky-400/25 flex items-center justify-center">
+                              <MascotSVG mood="wave" className="w-[78%] h-[78%] drop-shadow-sm" />
                             </div>
 
                             {/* Floating crisp micro cards positioned outside mascot center */}
                             <motion.div
                               animate={{ y: [0, -3, 0] }}
                               transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
-                              className="absolute left-0 top-1.5 rounded-2xl softglass px-3 py-1.5 flex items-center gap-2 shadow-sm"
+                              className="absolute left-0 top-1 rounded-2xl softglass px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1.5 sm:gap-2 shadow-sm"
                             >
                               <span className="h-2.5 w-2.5 rounded-full bg-sky-600 shrink-0" />
                               <span className="text-xs sm:text-[13px] font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
@@ -441,7 +441,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             <motion.div
                               animate={{ y: [0, 3, 0] }}
                               transition={{ duration: 3.6, repeat: Infinity, ease: 'easeInOut', delay: 0.4 }}
-                              className="absolute right-0 top-9 sm:top-10 rounded-2xl softglass px-3 py-1.5 flex items-center gap-2 shadow-sm"
+                              className="absolute right-0 top-[34%] rounded-2xl softglass px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1.5 sm:gap-2 shadow-sm"
                             >
                               <span className="h-2.5 w-2.5 rounded-full bg-blue-600 shrink-0" />
                               <span className="text-xs sm:text-[13px] font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
@@ -452,7 +452,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             <motion.div
                               animate={{ y: [0, -2, 0] }}
                               transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut', delay: 0.8 }}
-                              className="absolute left-1 bottom-1 rounded-2xl softglass px-3 py-1.5 flex items-center gap-2 shadow-sm"
+                              className="absolute left-1 bottom-0.5 rounded-2xl softglass px-2.5 sm:px-3 py-1 sm:py-1.5 flex items-center gap-1.5 sm:gap-2 shadow-sm"
                             >
                               <span className="h-2.5 w-2.5 rounded-full bg-indigo-500 shrink-0" />
                               <span className="text-xs sm:text-[13px] font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap">
@@ -461,7 +461,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             </motion.div>
                           </div>
 
-                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-4 py-2 text-center w-full max-w-[330px]">
+                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-3.5 py-1.5 sm:py-2 text-center w-full max-w-[330px]">
                             <p className="text-xs sm:text-[13px] font-semibold text-sky-900 dark:text-sky-100 leading-snug">
                               {lang === 'id'
                                 ? '“Halo! Aku Branky, penjaga brankas pribadimu.”'
@@ -472,8 +472,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       )}
 
                       {slideIdx === 1 && (
-                        <div className="relative flex flex-col items-center gap-3.5">
-                          <div className="relative w-full max-w-[320px] h-[148px] sm:h-[164px] rounded-2xl blue-hero-glass px-4 py-3.5 sm:p-4 text-white overflow-hidden flex flex-col justify-between">
+                        <div className="relative flex flex-col items-center gap-[clamp(0.5rem,1.4dvh,0.875rem)]">
+                          <div className="relative w-full max-w-[320px] h-[clamp(118px,19dvh,164px)] rounded-2xl blue-hero-glass px-4 py-3 sm:p-4 text-white overflow-hidden flex flex-col justify-between">
                             {/* Animated scan beam */}
                             <motion.div
                               animate={{ top: ['12%', '84%', '12%'] }}
@@ -499,13 +499,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                                 <div className="h-2 w-3/4 rounded bg-white/30" />
                                 <div className="h-2 w-1/2 rounded bg-white/20" />
                               </div>
-                              <div className="h-12 w-10 sm:h-14 sm:w-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+                              <div className="h-11 w-9 sm:h-14 sm:w-11 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
                                 <MascotSVG mood="happy" className="w-8 h-8 sm:w-9 sm:h-9" />
                               </div>
                             </div>
                           </div>
 
-                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-4 py-2 text-center w-full max-w-[330px]">
+                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-3.5 py-1.5 sm:py-2 text-center w-full max-w-[330px]">
                             <p className="text-xs sm:text-[13px] font-semibold text-sky-900 dark:text-sky-100 leading-snug">
                               {lang === 'id'
                                 ? '“Foto KTP langsung rapi & terbaca otomatis!”'
@@ -516,11 +516,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       )}
 
                       {slideIdx === 2 && (
-                        <div className="relative flex flex-col items-center gap-3.5">
-                          <div className="w-full max-w-[330px] min-h-[148px] sm:min-h-[164px] flex flex-col justify-center gap-2.5">
-                            <div className="rounded-2xl softglass px-3.5 py-2.5 flex items-center justify-between gap-2.5">
+                        <div className="relative flex flex-col items-center gap-[clamp(0.5rem,1.4dvh,0.875rem)]">
+                          <div className="w-full max-w-[330px] min-h-[clamp(118px,19dvh,164px)] flex flex-col justify-center gap-2">
+                            <div className="rounded-2xl softglass px-3.5 py-2 sm:py-2.5 flex items-center justify-between gap-2.5">
                               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <div className="h-9 w-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
+                                <div className="h-8 w-8 sm:h-9 sm:w-9 rounded-xl bg-sky-600 text-white flex items-center justify-center shrink-0">
                                   <FileCheck2 className="w-4 h-4 sm:w-5 sm:h-5" />
                                 </div>
                                 <div className="min-w-0">
@@ -535,9 +535,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                               <Check className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2.5">
-                              <div className="rounded-2xl softglass px-3 py-2.5 flex items-center gap-2.5">
-                                <div className="h-8 w-8 rounded-xl bg-blue-600/15 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
+                            <div className="grid grid-cols-2 gap-2">
+                              <div className="rounded-2xl softglass px-3 py-2 flex items-center gap-2">
+                                <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-xl bg-blue-600/15 text-blue-700 dark:text-blue-300 flex items-center justify-center shrink-0">
                                   <FolderLock className="w-4 h-4" />
                                 </div>
                                 <div className="min-w-0">
@@ -550,8 +550,8 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                                 </div>
                               </div>
 
-                              <div className="rounded-2xl softglass px-3 py-2.5 flex items-center gap-2.5">
-                                <div className="h-8 w-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+                              <div className="rounded-2xl softglass px-3 py-2 flex items-center gap-2">
+                                <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
                                   <BellRing className="w-4 h-4" />
                                 </div>
                                 <div className="min-w-0">
@@ -566,7 +566,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                             </div>
                           </div>
 
-                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-4 py-2 text-center w-full max-w-[330px]">
+                          <div className="rounded-2xl bg-sky-600/10 dark:bg-sky-400/12 border border-sky-500/20 px-3.5 py-1.5 sm:py-2 text-center w-full max-w-[330px]">
                             <p className="text-xs sm:text-[13px] font-semibold text-sky-900 dark:text-sky-100 leading-snug">
                               {lang === 'id'
                                 ? '“Ekspor PDF siap kirim kapan pun dibutuhkan.”'
@@ -578,11 +578,11 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     </div>
 
                     {/* Title & Subtitle */}
-                    <div className="text-center space-y-1.5 px-1">
-                      <h1 className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
+                    <div className="text-center space-y-1 px-1">
+                      <h1 className="text-[clamp(1.25rem,2.9dvh,1.625rem)] font-bold tracking-tight text-slate-900 dark:text-white leading-tight">
                         {currentSlide.title}
                       </h1>
-                      <p className="text-[13px] sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      <p className="text-[clamp(0.8125rem,1.75dvh,0.9375rem)] text-slate-600 dark:text-slate-300 leading-snug">
                         {currentSlide.subtitle}
                       </p>
                     </div>
@@ -592,15 +592,18 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                       {currentSlide.features.map((feat) => {
                         const Icon = feat.icon;
                         return (
-                          <div key={feat.title} className="p-3.5 sm:p-4 flex items-start gap-3">
-                            <div className="h-10 w-10 rounded-2xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
-                              <Icon className="w-5 h-5" />
+                          <div
+                            key={feat.title}
+                            className="px-3.5 sm:px-4 py-[clamp(0.55rem,1.45dvh,0.95rem)] flex items-start gap-3"
+                          >
+                            <div className="h-[clamp(2.25rem,4.8dvh,2.625rem)] w-[clamp(2.25rem,4.8dvh,2.625rem)] rounded-2xl bg-sky-500/12 text-sky-700 dark:text-sky-300 flex items-center justify-center shrink-0 mt-0.5">
+                              <Icon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                              <div className="text-[clamp(0.8125rem,1.85dvh,0.9375rem)] font-bold text-slate-900 dark:text-white leading-snug">
                                 {feat.title}
                               </div>
-                              <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
+                              <p className="text-[clamp(0.75rem,1.6dvh,0.8125rem)] text-slate-600 dark:text-slate-300 leading-snug mt-0.5">
                                 {feat.desc}
                               </p>
                             </div>
@@ -613,7 +616,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </div>
 
               {/* Bottom Controls: Dots & Primary CTA */}
-              <div className="space-y-3 shrink-0 pt-1">
+              <div className="space-y-[clamp(0.45rem,1.2dvh,0.75rem)] shrink-0">
                 <div className="flex items-center justify-center gap-2">
                   {slides.map((s, idx) => {
                     const active = idx === slideIdx;
@@ -623,7 +626,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                         type="button"
                         onClick={() => goToSlide(idx)}
                         aria-label={`Slide ${idx + 1}`}
-                        className="min-h-[28px] px-1 flex items-center justify-center"
+                        className="min-h-[24px] px-1 flex items-center justify-center"
                       >
                         <span
                           className={`h-2 rounded-full transition-all duration-300 ${
@@ -640,7 +643,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <button
                   type="button"
                   onClick={handleNextSlide}
-                  className="w-full min-h-[50px] sm:min-h-[52px] rounded-2xl bg-gradient-to-r from-[#0A58CA] to-sky-600 hover:brightness-105 active:scale-[0.98] text-white text-[15px] font-bold shadow-lg shadow-sky-600/25 transition-all"
+                  className="w-full min-h-[clamp(46px,6.2dvh,54px)] rounded-2xl bg-gradient-to-r from-[#0A58CA] to-sky-600 hover:brightness-105 active:scale-[0.98] text-white text-[15px] font-bold shadow-lg shadow-sky-600/25 transition-all"
                 >
                   {slideIdx < slides.length - 1
                     ? lang === 'id'
@@ -666,7 +669,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -24 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex-1 flex flex-col justify-between gap-3 sm:gap-4"
+              className="flex-1 min-h-0 flex flex-col justify-between gap-[clamp(0.5rem,1.4dvh,1rem)]"
             >
               {/* Top Bar */}
               <div className="flex items-center justify-between shrink-0">
@@ -674,7 +677,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   type="button"
                   onClick={handlePinBack}
                   aria-label={lang === 'id' ? 'Kembali' : 'Back'}
-                  className="min-h-[44px] min-w-[44px] -ml-2 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-800/70 transition-colors"
+                  className="min-h-[42px] min-w-[42px] -ml-2 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-800/70 transition-colors"
                 >
                   <ArrowLeft className="w-5 h-5" />
                 </button>
@@ -690,9 +693,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   transition={{ duration: 3, repeat: Infinity, ease: 'easeInOut' }}
                   className="shrink-0"
                 >
-                  <MascotSVG mood="shy" className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-sm" />
+                  <MascotSVG mood="shy" className="w-14 h-14 sm:w-[72px] sm:h-[72px] drop-shadow-sm" />
                 </motion.div>
-                <div className="softglass-elevated rounded-2xl rounded-tl-md px-4 py-3 flex-1 min-w-0">
+                <div className="softglass-elevated rounded-2xl rounded-tl-md px-3.5 py-2.5 flex-1 min-w-0">
                   <p className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-slate-100 leading-snug">
                     {pinStage === 'create'
                       ? lang === 'id'
@@ -706,9 +709,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               </div>
 
               {/* Heading + Dots */}
-              <div className="text-center space-y-3 my-auto">
+              <div className="text-center space-y-[clamp(0.4rem,1.2dvh,0.75rem)] my-auto">
                 <div className="space-y-1">
-                  <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+                  <h1 className="text-[clamp(1.25rem,3dvh,1.5rem)] font-bold tracking-tight text-slate-900 dark:text-white">
                     {pinStage === 'create'
                       ? lang === 'id'
                         ? 'Buat PIN Brankas'
@@ -732,7 +735,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <motion.div
                   animate={pinShake ? { x: [-10, 10, -8, 8, -4, 4, 0] } : { x: 0 }}
                   transition={{ duration: 0.42 }}
-                  className="flex items-center justify-center gap-3.5 py-1.5"
+                  className="flex items-center justify-center gap-4 py-1"
                 >
                   {Array.from({ length: 6 }).map((_, idx) => {
                     const filled = idx < pinInput.length;
@@ -754,7 +757,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </motion.div>
 
                 <p
-                  className={`text-xs font-medium min-h-[18px] leading-snug px-2 ${
+                  className={`text-xs font-medium min-h-[16px] leading-snug px-2 ${
                     pinError
                       ? 'text-rose-600 dark:text-rose-400 font-semibold'
                       : 'text-slate-500 dark:text-slate-400'
@@ -767,16 +770,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </p>
               </div>
 
-              {/* Softglass Numeric Keypad */}
-              <div className="space-y-3 shrink-0">
-                <div className="grid grid-cols-3 gap-3 sm:gap-3.5 max-w-[260px] sm:max-w-[280px] mx-auto">
+              {/* Lockscreen-sized Numeric Keypad */}
+              <div className="space-y-2.5 shrink-0">
+                <div className="grid grid-cols-3 gap-x-4 gap-y-3 sm:gap-5 max-w-[272px] sm:max-w-[300px] mx-auto">
                   {keypadDigits.map((digit) => (
                     <motion.button
                       key={digit}
                       type="button"
                       whileTap={{ scale: 0.92 }}
                       onClick={() => handlePinDigit(digit)}
-                      className="h-[58px] w-[58px] sm:h-[64px] sm:w-[64px] mx-auto rounded-full softglass-elevated flex items-center justify-center text-2xl font-bold text-slate-900 dark:text-white tabular-nums hover:bg-white dark:hover:bg-slate-800/90 transition-colors select-none"
+                      className="h-[clamp(60px,8.5dvh,76px)] w-[clamp(60px,8.5dvh,76px)] mx-auto rounded-full softglass-elevated flex items-center justify-center text-[clamp(1.75rem,4.1dvh,2.2rem)] font-medium text-slate-900 dark:text-white tabular-nums hover:bg-white dark:hover:bg-slate-800/90 transition-colors select-none"
                     >
                       {digit}
                     </motion.button>
@@ -799,7 +802,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     type="button"
                     whileTap={{ scale: 0.92 }}
                     onClick={() => handlePinDigit('0')}
-                    className="h-[58px] w-[58px] sm:h-[64px] sm:w-[64px] mx-auto rounded-full softglass-elevated flex items-center justify-center text-2xl font-bold text-slate-900 dark:text-white tabular-nums hover:bg-white dark:hover:bg-slate-800/90 transition-colors select-none"
+                    className="h-[clamp(60px,8.5dvh,76px)] w-[clamp(60px,8.5dvh,76px)] mx-auto rounded-full softglass-elevated flex items-center justify-center text-[clamp(1.75rem,4.1dvh,2.2rem)] font-medium text-slate-900 dark:text-white tabular-nums hover:bg-white dark:hover:bg-slate-800/90 transition-colors select-none"
                   >
                     0
                   </motion.button>
@@ -809,9 +812,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     whileTap={{ scale: 0.92 }}
                     onClick={handlePinBackspace}
                     aria-label="Hapus digit"
-                    className="h-[58px] w-[58px] sm:h-[64px] sm:w-[64px] mx-auto rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-colors select-none"
+                    className="h-[clamp(60px,8.5dvh,76px)] w-[clamp(60px,8.5dvh,76px)] mx-auto rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-colors select-none"
                   >
-                    <Delete className="w-6 h-6" />
+                    <Delete className="w-7 h-7" />
                   </motion.button>
                 </div>
 
@@ -820,7 +823,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <button
                     type="button"
                     onClick={handleSkipPin}
-                    className="min-h-[44px] px-4 rounded-xl text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 active:scale-95 transition-all"
+                    className="min-h-[40px] px-4 rounded-xl text-xs sm:text-sm font-semibold text-sky-700 dark:text-sky-300 hover:bg-sky-500/10 active:scale-95 transition-all"
                   >
                     {lang === 'id' ? 'Lewati sementara' : 'Skip for now'}
                   </button>
@@ -838,9 +841,9 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
               animate={{ opacity: 1, x: 0 }}
               exit={{ opacity: 0, x: -24 }}
               transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-              className="flex-1 flex flex-col justify-between gap-4"
+              className="flex-1 min-h-0 flex flex-col justify-between gap-3"
             >
-              <div className="space-y-4">
+              <div className="flex-1 min-h-0 overflow-y-auto space-y-[clamp(0.65rem,1.6dvh,1rem)] pr-0.5">
                 {/* Top Bar */}
                 <div className="flex items-center justify-between">
                   <button
