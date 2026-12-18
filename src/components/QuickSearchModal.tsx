@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { FileImage, FileText, Search, X } from 'lucide-react';
 import { AppLanguage, CATEGORY_LABELS, VaultDocument } from '../types/vault';
@@ -21,10 +21,11 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   onNotify,
 }) => {
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
 
   const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q) return activeDocs.slice(0, 6);
     return activeDocs.filter(
       (d) =>
@@ -34,7 +35,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         (d.notes || '').toLowerCase().includes(q) ||
         (d.ocrText || '').toLowerCase().includes(q)
     );
-  }, [activeDocs, lang, query]);
+  }, [activeDocs, deferredQuery, lang]);
 
   return (
     <ModalPortal>
@@ -42,7 +43,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/55 backdrop-blur-md pt-6 sm:pt-16 px-3 sm:px-4 pb-4"
+        className="fixed inset-0 z-[70] flex items-start justify-center bg-slate-950/60 pt-6 sm:pt-16 px-3 sm:px-4 pb-4"
         onClick={onClose}
       >
         <motion.div
@@ -96,6 +97,8 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                     <img
                       src={doc.pages[0]}
                       alt={doc.title}
+                      loading="lazy"
+                      decoding="async"
                       className="max-h-full max-w-full object-contain rounded-lg"
                     />
                   </div>

@@ -67,8 +67,11 @@ export interface StoredEncryptedDoc {
   emergencyPage?: string;
 }
 
+let cachedDbPromise: Promise<IDBDatabase> | null = null;
+
 function openDB(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
+  if (cachedDbPromise) return cachedDbPromise;
+  cachedDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -79,9 +82,23 @@ function openDB(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_DOCS, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        cachedDbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        cachedDbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      cachedDbPromise = null;
+      reject(req.error);
+    };
   });
+  return cachedDbPromise;
 }
 
 async function idbGet<T>(storeName: string, key: string): Promise<T | undefined> {
@@ -145,16 +162,17 @@ function normalizeAnswer(answer: string): string {
 
 async function decryptAllDocs(key: CryptoKey): Promise<VaultDocument[]> {
   const encryptedRecords = await idbGetAll<StoredEncryptedDoc>(STORE_DOCS);
-  const documents: VaultDocument[] = [];
-  for (const record of encryptedRecords) {
-    try {
-      const dec = await decryptJSON<VaultDocument>(record.payload, key);
-      documents.push(dec);
-    } catch {
-      // Skip corrupted record if any
-    }
-  }
-  return documents;
+  if (encryptedRecords.length === 0) return [];
+  const results = await Promise.all(
+    encryptedRecords.map(async (record) => {
+      try {
+        return await decryptJSON<VaultDocument>(record.payload, key);
+      } catch {
+        return null;
+      }
+    })
+  );
+  return results.filter((d): d is VaultDocument => d !== null);
 }
 
 export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
@@ -195,17 +213,20 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
   const defaultAnswer = 'bandung';
   const salt = generateSaltBase64();
   const recoverySalt = generateSaltBase64();
-  const pinHash = await hashPinVerifier(defaultPin, salt);
-  const securityAnswerHash = await hashPinVerifier(defaultAnswer, recoverySalt);
 
-  const masterKeyB64 = await generateMasterKeyBytes();
-  const masterKey = await importMasterKey(masterKeyB64);
+  const [pinHash, securityAnswerHash, masterKeyB64, pinWrapKey, recoveryWrapKey] = await Promise.all([
+    hashPinVerifier(defaultPin, salt),
+    hashPinVerifier(defaultAnswer, recoverySalt),
+    generateMasterKeyBytes(),
+    deriveVaultKey(defaultPin, salt),
+    deriveVaultKey(defaultAnswer, recoverySalt),
+  ]);
 
-  const pinWrapKey = await deriveVaultKey(defaultPin, salt);
-  const recoveryWrapKey = await deriveVaultKey(defaultAnswer, recoverySalt);
-
-  const wrappedKeyByPin = await encryptJSON({ masterKeyB64 }, pinWrapKey);
-  const wrappedKeyByRecovery = await encryptJSON({ masterKeyB64 }, recoveryWrapKey);
+  const [masterKey, wrappedKeyByPin, wrappedKeyByRecovery] = await Promise.all([
+    importMasterKey(masterKeyB64),
+    encryptJSON({ masterKeyB64 }, pinWrapKey),
+    encryptJSON({ masterKeyB64 }, recoveryWrapKey),
+  ]);
 
   const seed = createInitialSeedData();
 
@@ -231,9 +252,11 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
   };
 
   await idbPut(STORE_META, meta);
-  for (const doc of seed.documents) {
-    await saveEncryptedDocument(doc, masterKey, meta.settings.emergencyEnabled);
-  }
+  await Promise.all(
+    seed.documents.map((doc) =>
+      saveEncryptedDocument(doc, masterKey, meta.settings.emergencyEnabled)
+    )
+  );
 
   return meta;
 }
@@ -268,9 +291,9 @@ export async function verifyAndUnlockVault(pin: string): Promise<{
     };
     await saveVaultMeta(upgradedMeta);
     await idbClear(STORE_DOCS);
-    for (const d of docs) {
-      await saveEncryptedDocument(d, masterKey, upgradedMeta.settings.emergencyEnabled);
-    }
+    await Promise.all(
+      docs.map((d) => saveEncryptedDocument(d, masterKey, upgradedMeta.settings.emergencyEnabled))
+    );
     return { key: masterKey, masterKeyB64, meta: upgradedMeta, documents: docs };
   }
 
@@ -595,8 +618,10 @@ export async function restoreEncryptedBackup(
 
   await saveVaultMeta(nextMeta);
   await idbClear(STORE_DOCS);
-  for (const doc of decrypted.documents) {
-    await saveEncryptedDocument(doc, currentKey, nextMeta.settings.emergencyEnabled);
-  }
+  await Promise.all(
+    decrypted.documents.map((doc) =>
+      saveEncryptedDocument(doc, currentKey, nextMeta.settings.emergencyEnabled)
+    )
+  );
   return { meta: nextMeta, documents: decrypted.documents };
 }

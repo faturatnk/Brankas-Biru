@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -117,7 +117,7 @@ function buildNormalizedProfileForm(p: UserProfile): UserProfile {
   };
 }
 
-export const PengaturanView: React.FC<PengaturanViewProps> = ({
+export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   profile,
   settings,
   documents,
@@ -179,14 +179,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
   const [updateCheckInfo, setUpdateCheckInfo] = useState<string | null>(null);
 
   const lang = settings.language;
-  const activeVaultDocs = documents
-    .filter((d) => !d.deletedAt && d.pages.length > 0)
-    .slice()
-    .sort((a, b) => {
-      const aIsKtp = /ktp/i.test(a.title) || a.category === 'identitas' ? 0 : 1;
-      const bIsKtp = /ktp/i.test(b.title) || b.category === 'identitas' ? 0 : 1;
-      return aIsKtp - bIsKtp;
-    });
+  const activeVaultDocs = useMemo(
+    () =>
+      documents
+        .filter((d) => !d.deletedAt && d.pages.length > 0)
+        .slice()
+        .sort((a, b) => {
+          const aIsKtp = /ktp/i.test(a.title) || a.category === 'identitas' ? 0 : 1;
+          const bIsKtp = /ktp/i.test(b.title) || b.category === 'identitas' ? 0 : 1;
+          return aIsKtp - bIsKtp;
+        }),
+    [documents]
+  );
 
   const applyKtpAutoFill = async (
     imageDataUrl: string,
@@ -743,7 +747,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
               className="fixed inset-0 z-[70] h-[100dvh] w-full bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden"
             >
               {/* Fullscreen Top Navigation Bar */}
-              <div className="pt-safe px-4 sm:px-6 py-3.5 border-b border-slate-200/70 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl shrink-0">
+              <div className="pt-safe px-4 sm:px-6 py-3.5 border-b border-slate-200/70 dark:border-slate-800 bg-[#F2F6FC] dark:bg-[#070D19] shrink-0">
                 <div className="max-w-2xl mx-auto flex items-center gap-3">
                   <button
                     type="button"
@@ -1777,4 +1781,4 @@ export const PengaturanView: React.FC<PengaturanViewProps> = ({
       </ModalPortal>
     </div>
   );
-};
+});

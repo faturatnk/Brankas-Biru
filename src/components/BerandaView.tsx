@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { motion } from 'motion/react';
 import {
   Box,
@@ -46,7 +46,7 @@ interface BerandaViewProps {
   onNotify: (msg: string) => void;
 }
 
-export const BerandaView: React.FC<BerandaViewProps> = ({
+export const BerandaView: React.FC<BerandaViewProps> = React.memo(({
   documents,
   members,
   settings,
@@ -63,24 +63,31 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
   onOpenWidgetSettings,
   onNotify,
 }) => {
-  const activeDocs = documents.filter((d) => !d.deletedAt);
-  const filteredRecent = (
-    selectedMemberId === 'all'
-      ? activeDocs
-      : activeDocs.filter((d) => d.ownerId === selectedMemberId)
-  )
-    .slice()
-    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-    .slice(0, 5);
+  const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
 
-  const now = new Date();
-  const soonExpiringCount = activeDocs.filter((d) => {
-    if (!d.expiryDate) return false;
-    const diffDays = (new Date(d.expiryDate).getTime() - now.getTime()) / 86400_000;
-    return diffDays <= 30;
-  }).length;
+  const filteredRecent = useMemo(
+    () =>
+      (selectedMemberId === 'all'
+        ? activeDocs
+        : activeDocs.filter((d) => d.ownerId === selectedMemberId)
+      )
+        .slice()
+        .sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0))
+        .slice(0, 5),
+    [activeDocs, selectedMemberId]
+  );
+
+  const soonExpiringCount = useMemo(() => {
+    const nowMs = Date.now();
+    return activeDocs.filter((d) => {
+      if (!d.expiryDate) return false;
+      const diffDays = (new Date(d.expiryDate).getTime() - nowMs) / 86400_000;
+      return diffDays <= 30;
+    }).length;
+  }, [activeDocs]);
 
   const hasBackup = Boolean(settings.lastBackupAt);
+  const now = new Date();
 
   const formatRelDate = (iso: string) => {
     const dt = new Date(iso);
@@ -98,15 +105,9 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       {/* Top Grid: Hero Status Card + Backup Card side-by-side on desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* Hero Blue Security Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-          className="lg:col-span-7 blue-hero-glass rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between relative overflow-hidden"
-        >
-          <div className="pointer-events-none absolute -right-12 -top-12 h-44 w-44 rounded-full bg-sky-300/15 blur-2xl" />
+        <div className="lg:col-span-7 blue-hero-glass rounded-3xl p-5 sm:p-6 text-white flex flex-col justify-between relative overflow-hidden">
           <div className="flex items-start gap-4 relative z-10">
-            <div className="h-12 w-12 rounded-2xl bg-white/15 backdrop-blur-md border border-white/25 flex items-center justify-center shrink-0">
+            <div className="h-12 w-12 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-6 h-6 text-sky-100" />
             </div>
             <div>
@@ -132,7 +133,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           </div>
 
           {/* 3-Column Metrics Tray */}
-          <div className="mt-5 grid grid-cols-3 rounded-2xl bg-white/12 backdrop-blur-md border border-white/15 divide-x divide-white/15 relative z-10">
+          <div className="mt-5 grid grid-cols-3 rounded-2xl bg-white/12 border border-white/15 divide-x divide-white/15 relative z-10">
             <button
               type="button"
               onClick={() => onNavigateTab('brankas')}
@@ -164,17 +165,14 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
               </div>
             </button>
           </div>
-        </motion.div>
+        </div>
 
         {/* Backup Callout Card */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.35, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+        <div
           className={`lg:col-span-5 rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 transition-colors ${
             hasBackup
               ? 'softglass'
-              : 'bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-700/40 backdrop-blur-xl'
+              : 'bg-amber-50/95 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-700/40'
           }`}
         >
           <div className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1">
@@ -208,7 +206,7 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
           >
             Backup
           </button>
-        </motion.div>
+        </div>
       </div>
 
       {/* Alat Cepat (Quick Tools) */}
@@ -338,6 +336,8 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
                       <img
                         src={doc.pages[0]}
                         alt={doc.title}
+                        loading="lazy"
+                        decoding="async"
                         className="max-h-full max-w-full object-contain rounded-lg"
                       />
                     ) : (
@@ -395,4 +395,4 @@ export const BerandaView: React.FC<BerandaViewProps> = ({
       </section>
     </div>
   );
-};
+});

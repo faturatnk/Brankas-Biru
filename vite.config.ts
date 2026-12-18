@@ -22,7 +22,7 @@ export default defineConfig(() => {
           name: 'BrankasBiru — Brankas Dokumen Offline',
           short_name: 'BrankasBiru',
           description: 'Brankas dokumen pribadi offline dengan enkripsi lokal AES-256 dan proteksi PIN ala iOS.',
-          theme_color: '#0A58CA',
+          theme_color: '#F2F6FC',
           background_color: '#F2F6FC',
           display: 'standalone',
           start_url: basePath,

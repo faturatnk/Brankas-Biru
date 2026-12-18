@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
@@ -20,21 +20,46 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { AddDocumentModal } from './components/AddDocumentModal';
-import { AppUpdateModal } from './components/AppUpdateModal';
 import { BerandaView } from './components/BerandaView';
 import { BrankasView } from './components/BrankasView';
-import { DocumentPreviewModal } from './components/DocumentPreviewModal';
 import { ModalPortal } from './components/ModalPortal';
-import { OnboardingFlow, OnboardingResult } from './components/OnboardingFlow';
+import type { OnboardingResult } from './components/OnboardingFlow';
 import { PaketView } from './components/PaketView';
-import { PdfStudioModal } from './components/PdfStudioModal';
 import { PengaturanView } from './components/PengaturanView';
 import { PengingatView } from './components/PengingatView';
-import { PinLockscreen } from './components/PinLockscreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { QuickSearchModal } from './components/QuickSearchModal';
-import { ActiveToolModal, AllToolsSheet, ToolKey } from './components/ToolsSheetAndModals';
+import type { ToolKey } from './components/ToolsSheetAndModals';
+
+const AddDocumentModal = lazy(() =>
+  import('./components/AddDocumentModal').then((m) => ({ default: m.AddDocumentModal }))
+);
+const AppUpdateModal = lazy(() =>
+  import('./components/AppUpdateModal').then((m) => ({ default: m.AppUpdateModal }))
+);
+const CamScannerModal = lazy(() =>
+  import('./components/CamScannerModal').then((m) => ({ default: m.CamScannerModal }))
+);
+const DocumentPreviewModal = lazy(() =>
+  import('./components/DocumentPreviewModal').then((m) => ({ default: m.DocumentPreviewModal }))
+);
+const OnboardingFlow = lazy(() =>
+  import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
+);
+const PdfStudioModal = lazy(() =>
+  import('./components/PdfStudioModal').then((m) => ({ default: m.PdfStudioModal }))
+);
+const PinLockscreen = lazy(() =>
+  import('./components/PinLockscreen').then((m) => ({ default: m.PinLockscreen }))
+);
+const QuickSearchModal = lazy(() =>
+  import('./components/QuickSearchModal').then((m) => ({ default: m.QuickSearchModal }))
+);
+const ActiveToolModal = lazy(() =>
+  import('./components/ToolsSheetAndModals').then((m) => ({ default: m.ActiveToolModal }))
+);
+const AllToolsSheet = lazy(() =>
+  import('./components/ToolsSheetAndModals').then((m) => ({ default: m.AllToolsSheet }))
+);
 import { useOnlineStatus } from './hooks/usePWAInstall';
 import {
   AvailableAppUpdate,
@@ -43,7 +68,9 @@ import {
   subscribePwaUpdateReady,
 } from './utils/appUpdater';
 import { saveBlobCrossPlatform } from './utils/nativeDownload';
+import { OCRReadResult } from './utils/ocrReader';
 import { PdfToolId } from './utils/pdfStudio';
+import { syncSystemBars } from './utils/systemBars';
 import {
   ActiveTab,
   CustomReminder,
@@ -95,6 +122,12 @@ export default function App() {
   const [showBrankasMenu, setShowBrankasMenu] = useState(false);
   const [showTrashModal, setShowTrashModal] = useState(false);
   const [initialImportFiles, setInitialImportFiles] = useState<File[] | null>(null);
+  const [showDirectScanner, setShowDirectScanner] = useState(false);
+  const [initialScanResult, setInitialScanResult] = useState<{
+    pages: string[];
+    ocrResult?: OCRReadResult;
+    suggestedFilename?: string;
+  } | null>(null);
   const [paketCustomTrigger, setPaketCustomTrigger] = useState(0);
   const [pengingatAddTrigger, setPengingatAddTrigger] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
@@ -110,13 +143,17 @@ export default function App() {
     []
   );
 
+  const activeTabRef = useRef<ActiveTab>(activeTab);
+  activeTabRef.current = activeTab;
+
   const selectTab = useCallback(
     (nextTab: ActiveTab) => {
       setShowBrankasMenu(false);
-      if (nextTab === activeTab) return;
+      const prevTab = activeTabRef.current;
+      if (nextTab === prevTab) return;
       setPaketCustomTrigger(0);
       setPengingatAddTrigger(0);
-      const curIdx = mobileNavOrder.indexOf(activeTab);
+      const curIdx = mobileNavOrder.indexOf(prevTab);
       const nextIdx = mobileNavOrder.indexOf(nextTab);
       if (curIdx !== -1 && nextIdx !== -1) {
         setTabDirection(nextIdx > curIdx ? 1 : -1);
@@ -125,7 +162,7 @@ export default function App() {
       }
       setActiveTab(nextTab);
     },
-    [activeTab, mobileNavOrder]
+    [mobileNavOrder]
   );
 
   useEffect(() => {
@@ -240,7 +277,7 @@ export default function App() {
       });
   }, []);
 
-  // Auto Dark Mode + Theme sync
+  // Auto Dark Mode + Theme & System Status/Nav Bar sync
   useEffect(() => {
     const theme = meta?.settings.theme || 'auto';
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -248,16 +285,33 @@ export default function App() {
     const applyTheme = () => {
       const shouldDark = theme === 'dark' || (theme === 'auto' && media.matches);
       document.documentElement.classList.toggle('dark', shouldDark);
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) {
-        metaTheme.setAttribute('content', shouldDark ? '#070D19' : '#0A58CA');
+
+      let statusColor = shouldDark ? '#070D19' : '#F2F6FC';
+      let isLightContent = shouldDark;
+
+      if (showDirectScanner) {
+        statusColor = '#050914';
+        isLightContent = true;
+      } else if (meta && isLocked && meta.settings.pinEnabled && meta.onboardingCompleted && !showTour) {
+        statusColor = '#082454';
+        isLightContent = true;
       }
+
+      void syncSystemBars({ color: statusColor, isLightContent });
     };
 
     applyTheme();
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
-  }, [meta?.settings.theme]);
+  }, [
+    meta?.settings.theme,
+    meta?.onboardingCompleted,
+    meta?.settings.pinEnabled,
+    isLocked,
+    showTour,
+    showDirectScanner,
+    meta,
+  ]);
 
   // Auto-check for GitHub APK / PWA updates when unlocked and onboarding is done
   useEffect(() => {
@@ -349,124 +403,228 @@ export default function App() {
     return true;
   };
 
-  const updateMetaState = async (nextMeta: VaultMetaRecord) => {
+  const lang = meta?.settings.language || 'id';
+  const vaultKeyRef = useRef(vaultKey);
+  vaultKeyRef.current = vaultKey;
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
+  const documentsRef = useRef(documents);
+  documentsRef.current = documents;
+
+  const updateMetaState = useCallback(async (nextMeta: VaultMetaRecord) => {
     setMeta(nextMeta);
     await saveVaultMeta(nextMeta);
-  };
+  }, []);
 
-  const handleSaveDoc = async (doc: VaultDocument) => {
-    if (!vaultKey || !meta) return;
-    await saveEncryptedDocument(doc, vaultKey, meta.settings.emergencyEnabled);
-    setDocuments((prev) => {
-      const exists = prev.some((d) => d.id === doc.id);
-      return exists ? prev.map((d) => (d.id === doc.id ? doc : d)) : [doc, ...prev];
+  const updateMetaFields = useCallback((patch: Partial<VaultMetaRecord>) => {
+    setMeta((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, ...patch };
+      void saveVaultMeta(next);
+      return next;
     });
-    notify(`${doc.title} dienkripsi & disimpan`);
-  };
+  }, []);
 
-  const handleToggleFavorite = async (doc: VaultDocument) => {
-    if (!vaultKey || !meta) return;
-    const updated: VaultDocument = {
-      ...doc,
-      isFavorite: !doc.isFavorite,
-      updatedAt: new Date().toISOString(),
-    };
-    await saveEncryptedDocument(updated, vaultKey, meta.settings.emergencyEnabled);
-    setDocuments((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
-    notify(
-      updated.isFavorite
-        ? lang === 'id'
-          ? 'Ditambahkan ke Favorit'
-          : 'Added to Favorites'
-        : lang === 'id'
-        ? 'Dihapus dari Favorit'
-        : 'Removed from Favorites'
-    );
-  };
+  const handleSaveDoc = useCallback(
+    async (doc: VaultDocument) => {
+      const key = vaultKeyRef.current;
+      const curMeta = metaRef.current;
+      if (!key || !curMeta) return;
+      await saveEncryptedDocument(doc, key, curMeta.settings.emergencyEnabled);
+      setDocuments((prev) => {
+        const exists = prev.some((d) => d.id === doc.id);
+        return exists ? prev.map((d) => (d.id === doc.id ? doc : d)) : [doc, ...prev];
+      });
+      notify(`${doc.title} dienkripsi & disimpan`);
+    },
+    [notify]
+  );
 
-  const handleSoftDeleteDoc = async (docId: string) => {
-    if (!vaultKey || !meta) return;
-    const target = documents.find((d) => d.id === docId);
-    if (!target) return;
-    const updated: VaultDocument = { ...target, deletedAt: new Date().toISOString() };
-    await saveEncryptedDocument(updated, vaultKey, meta.settings.emergencyEnabled);
-    setDocuments((prev) => prev.map((d) => (d.id === docId ? updated : d)));
-    notify(`${target.title} dipindahkan ke Sampah`);
-  };
+  const handleToggleFavorite = useCallback(
+    async (doc: VaultDocument) => {
+      const key = vaultKeyRef.current;
+      const curMeta = metaRef.current;
+      if (!key || !curMeta) return;
+      const updated: VaultDocument = {
+        ...doc,
+        isFavorite: !doc.isFavorite,
+        updatedAt: new Date().toISOString(),
+      };
+      await saveEncryptedDocument(updated, key, curMeta.settings.emergencyEnabled);
+      setDocuments((prev) => prev.map((d) => (d.id === updated.id ? updated : d)));
+      notify(
+        updated.isFavorite
+          ? lang === 'id'
+            ? 'Ditambahkan ke Favorit'
+            : 'Added to Favorites'
+          : lang === 'id'
+          ? 'Dihapus dari Favorit'
+          : 'Removed from Favorites'
+      );
+    },
+    [lang, notify]
+  );
 
-  const handleRestoreDeletedDoc = async (docId: string) => {
-    if (!vaultKey || !meta) return;
-    const target = documents.find((d) => d.id === docId);
-    if (!target) return;
-    const updated: VaultDocument = { ...target, deletedAt: undefined };
-    await saveEncryptedDocument(updated, vaultKey, meta.settings.emergencyEnabled);
-    setDocuments((prev) => prev.map((d) => (d.id === docId ? updated : d)));
-    notify(`${target.title} dipulihkan`);
-  };
+  const handleSoftDeleteDoc = useCallback(
+    async (docId: string) => {
+      const key = vaultKeyRef.current;
+      const curMeta = metaRef.current;
+      if (!key || !curMeta) return;
+      const target = documentsRef.current.find((d) => d.id === docId);
+      if (!target) return;
+      const updated: VaultDocument = { ...target, deletedAt: new Date().toISOString() };
+      await saveEncryptedDocument(updated, key, curMeta.settings.emergencyEnabled);
+      setDocuments((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+      notify(`${target.title} dipindahkan ke Sampah`);
+    },
+    [notify]
+  );
 
-  const handlePermanentDeleteDoc = async (docId: string) => {
-    await removeEncryptedDocument(docId);
-    setDocuments((prev) => prev.filter((d) => d.id !== docId));
-    notify('Dokumen dihapus permanen');
-  };
+  const handleRestoreDeletedDoc = useCallback(
+    async (docId: string) => {
+      const key = vaultKeyRef.current;
+      const curMeta = metaRef.current;
+      if (!key || !curMeta) return;
+      const target = documentsRef.current.find((d) => d.id === docId);
+      if (!target) return;
+      const updated: VaultDocument = { ...target, deletedAt: undefined };
+      await saveEncryptedDocument(updated, key, curMeta.settings.emergencyEnabled);
+      setDocuments((prev) => prev.map((d) => (d.id === docId ? updated : d)));
+      notify(`${target.title} dipulihkan`);
+    },
+    [notify]
+  );
 
-  const handleChangePin = async (newPin: string) => {
-    if (!meta || !masterKeyB64) return;
-    const { newMeta } = await changeVaultPin(newPin, masterKeyB64, meta);
-    setMeta(newMeta);
-    notify('PIN berhasil diperbarui & diaktifkan');
-  };
+  const handlePermanentDeleteDoc = useCallback(
+    async (docId: string) => {
+      await removeEncryptedDocument(docId);
+      setDocuments((prev) => prev.filter((d) => d.id !== docId));
+      notify('Dokumen dihapus permanen');
+    },
+    [notify]
+  );
 
-  const handleTogglePinEnabled = async (enabled: boolean) => {
-    if (!meta || !masterKeyB64) return;
-    const nextMeta = await togglePinProtection(enabled, masterKeyB64, meta, false);
-    setMeta(nextMeta);
-    notify(enabled ? 'Kunci PIN diaktifkan' : 'Kunci PIN dinonaktifkan');
-  };
+  const handleChangePin = useCallback(
+    async (newPin: string) => {
+      const curMeta = metaRef.current;
+      if (!curMeta || !masterKeyB64) return;
+      const { newMeta } = await changeVaultPin(newPin, masterKeyB64, curMeta);
+      setMeta(newMeta);
+      notify('PIN berhasil diperbarui & diaktifkan');
+    },
+    [masterKeyB64, notify]
+  );
 
-  const handleRemovePin = async () => {
-    if (!meta || !masterKeyB64) return;
-    const nextMeta = await togglePinProtection(false, masterKeyB64, meta, true);
+  const handleTogglePinEnabled = useCallback(
+    async (enabled: boolean) => {
+      const curMeta = metaRef.current;
+      if (!curMeta || !masterKeyB64) return;
+      const nextMeta = await togglePinProtection(enabled, masterKeyB64, curMeta, false);
+      setMeta(nextMeta);
+      notify(enabled ? 'Kunci PIN diaktifkan' : 'Kunci PIN dinonaktifkan');
+    },
+    [masterKeyB64, notify]
+  );
+
+  const handleRemovePin = useCallback(async () => {
+    const curMeta = metaRef.current;
+    if (!curMeta || !masterKeyB64) return;
+    const nextMeta = await togglePinProtection(false, masterKeyB64, curMeta, true);
     setMeta(nextMeta);
     notify('PIN berhasil dihapus');
-  };
+  }, [masterKeyB64, notify]);
 
-  const handleUpdateSecurityQuestion = async (question: string, answer: string) => {
-    if (!meta || !masterKeyB64) return;
-    const nextMeta = await updateSecurityQuestion(question, answer, masterKeyB64, meta);
-    setMeta(nextMeta);
-    notify('Pertanyaan keamanan unik disimpan');
-  };
+  const handleUpdateSecurityQuestion = useCallback(
+    async (question: string, answer: string) => {
+      const curMeta = metaRef.current;
+      if (!curMeta || !masterKeyB64) return;
+      const nextMeta = await updateSecurityQuestion(question, answer, masterKeyB64, curMeta);
+      setMeta(nextMeta);
+      notify('Pertanyaan keamanan unik disimpan');
+    },
+    [masterKeyB64, notify]
+  );
 
-  const handleExportBackup = async (password: string) => {
-    if (!meta) return;
-    const blob = await exportEncryptedBackup(meta, documents, password);
-    await saveBlobCrossPlatform(
-      blob,
-      `BrankasBiru_Backup_${new Date().toISOString().split('T')[0]}.brankas`
-    );
+  const handleExportBackup = useCallback(
+    async (password: string) => {
+      const curMeta = metaRef.current;
+      if (!curMeta) return;
+      const blob = await exportEncryptedBackup(curMeta, documentsRef.current, password);
+      await saveBlobCrossPlatform(
+        blob,
+        `BrankasBiru_Backup_${new Date().toISOString().split('T')[0]}.brankas`
+      );
 
-    const nextMeta: VaultMetaRecord = {
-      ...meta,
-      settings: { ...meta.settings, lastBackupAt: new Date().toISOString() },
-    };
-    await updateMetaState(nextMeta);
-    notify('File backup terenkripsi berhasil diunduh');
-  };
+      const nextMeta: VaultMetaRecord = {
+        ...curMeta,
+        settings: { ...curMeta.settings, lastBackupAt: new Date().toISOString() },
+      };
+      await updateMetaState(nextMeta);
+      notify('File backup terenkripsi berhasil diunduh');
+    },
+    [notify, updateMetaState]
+  );
 
-  const handleRestoreBackup = async (fileText: string, password: string) => {
-    if (!vaultKey || !meta) return;
-    try {
-      const res = await restoreEncryptedBackup(fileText, password, vaultKey, meta);
-      setMeta(res.meta);
-      setDocuments(res.documents);
-      notify(`Berhasil memulihkan ${res.documents.length} dokumen`);
-    } catch {
-      notify('Kata sandi backup salah atau file tidak valid');
-    }
-  };
+  const handleRestoreBackup = useCallback(
+    async (fileText: string, password: string) => {
+      const key = vaultKeyRef.current;
+      const curMeta = metaRef.current;
+      if (!key || !curMeta) return;
+      try {
+        const res = await restoreEncryptedBackup(fileText, password, key, curMeta);
+        setMeta(res.meta);
+        setDocuments(res.documents);
+        notify(`Berhasil memulihkan ${res.documents.length} dokumen`);
+      } catch {
+        notify('Kata sandi backup salah atau file tidak valid');
+      }
+    },
+    [notify]
+  );
 
-  const lang = meta?.settings.language || 'id';
+  const handleOpenBackup = useCallback(() => {
+    setSettingsSubModal('backup');
+    selectTab('pengaturan');
+  }, [selectTab]);
+
+  const handleOpenAllTools = useCallback(() => setShowAllTools(true), []);
+  const handleOpenTool = useCallback((tool: ToolKey) => setActiveTool(tool), []);
+  const handleOpenPdfTool = useCallback((pdfTool: PdfToolId) => setPdfStudioTool(pdfTool), []);
+  const handleOpenAddDoc = useCallback(() => setShowAddDoc(true), []);
+  const handleOpenFamily = useCallback(() => setActiveTool('family'), []);
+  const handleOpenWidgetSettings = useCallback(() => {
+    setSettingsSubModal('widgets');
+    selectTab('pengaturan');
+  }, [selectTab]);
+  const handleClearInitialSubModal = useCallback(() => setSettingsSubModal(null), []);
+  const handleUpdatePackages = useCallback(
+    (next: DocumentPackage[]) => updateMetaFields({ packages: next }),
+    [updateMetaFields]
+  );
+  const handleUpdateReminders = useCallback(
+    (next: CustomReminder[]) => updateMetaFields({ reminders: next }),
+    [updateMetaFields]
+  );
+  const handleUpdateProfile = useCallback(
+    (next: UserProfile) => updateMetaFields({ profile: next }),
+    [updateMetaFields]
+  );
+  const handleUpdateSettings = useCallback(
+    (next: VaultSettings) => updateMetaFields({ settings: next }),
+    [updateMetaFields]
+  );
+  const handleUpdateMembers = useCallback(
+    (next: FamilyMember[]) => updateMetaFields({ members: next }),
+    [updateMetaFields]
+  );
+  const handleUpdateWidgets = useCallback(
+    (next: WidgetConfig[]) => updateMetaFields({ widgets: next }),
+    [updateMetaFields]
+  );
+  const handleLockNow = useCallback(() => setIsLocked(true), []);
+  const handleStartTour = useCallback(() => setShowTour(true), []);
+  const handleTriggerAppUpdate = useCallback((u: AvailableAppUpdate) => setAvailableUpdate(u), []);
+
   const deletedDocs = useMemo(() => documents.filter((d) => Boolean(d.deletedAt)), [documents]);
 
   const formattedToday = useMemo(() => {
@@ -477,38 +635,44 @@ export default function App() {
     });
   }, [lang]);
 
+  const bootFallback = (
+    <div className="min-h-screen flex items-center justify-center bg-[#F2F6FC] dark:bg-[#070D19]">
+      <div className="h-10 w-10 rounded-full border-3 border-sky-600 border-t-transparent animate-spin" />
+    </div>
+  );
+
   if (isBooting || !meta) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F2F6FC] dark:bg-[#070D19]">
-        <div className="h-10 w-10 rounded-full border-3 border-sky-600 border-t-transparent animate-spin" />
-      </div>
-    );
+    return bootFallback;
   }
 
   if (!meta.onboardingCompleted) {
     return (
-      <OnboardingFlow
-        lang={lang}
-        initialNickname={meta.profile.nickname}
-        initialFullName={meta.profile.fullName}
-        onComplete={handleCompleteOnboarding}
-      />
+      <Suspense fallback={bootFallback}>
+        <OnboardingFlow
+          lang={lang}
+          initialNickname={meta.profile.nickname}
+          initialFullName={meta.profile.fullName}
+          onComplete={handleCompleteOnboarding}
+        />
+      </Suspense>
     );
   }
 
   if (isLocked && meta.settings.pinEnabled) {
     return (
-      <PinLockscreen
-        isDefaultPin={meta.isDefaultPin}
-        biometricEnabled={meta.settings.biometricEnabled}
-        emergencyEnabled={meta.settings.emergencyEnabled}
-        securityQuestion={meta.securityQuestion}
-        isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
-        lang={lang}
-        onUnlockWithPin={handleUnlockWithPin}
-        onBiometricUnlock={handleBiometricUnlock}
-        onResetPinWithAnswer={handleResetPinWithAnswer}
-      />
+      <Suspense fallback={bootFallback}>
+        <PinLockscreen
+          isDefaultPin={meta.isDefaultPin}
+          biometricEnabled={meta.settings.biometricEnabled}
+          emergencyEnabled={meta.settings.emergencyEnabled}
+          securityQuestion={meta.securityQuestion}
+          isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
+          lang={lang}
+          onUnlockWithPin={handleUnlockWithPin}
+          onBiometricUnlock={handleBiometricUnlock}
+          onResetPinWithAnswer={handleResetPinWithAnswer}
+        />
+      </Suspense>
     );
   }
 
@@ -542,7 +706,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setShowAddDoc(true)}
+                onClick={() => setShowDirectScanner(true)}
                 className="w-full min-h-[46px] rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold flex items-center justify-center gap-2 shadow-md shadow-sky-600/25 transition-all"
               >
                 <ScanLine className="w-4 h-4" />
@@ -861,132 +1025,111 @@ export default function App() {
             </div>
           )}
 
-          {/* Tab Content with Smooth Directional Slide Transitions */}
+          {/* Tab Content with Instant Non-Blocking Directional Slide */}
           <main
             onTouchStart={handleMainTouchStart}
             onTouchEnd={handleMainTouchEnd}
             className="flex-1 px-4 sm:px-6 lg:px-8 pt-4 overflow-x-hidden"
           >
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, x: tabDirection * 22 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: -tabDirection * 22 }}
-                transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-              >
-                {activeTab === 'beranda' && (
-                  <BerandaView
-                    profile={meta.profile}
-                    settings={meta.settings}
-                    documents={documents}
-                    members={meta.members}
-                    widgets={meta.widgets}
-                    selectedMemberId={selectedMemberId}
-                    lang={lang}
-                    onSelectMember={setSelectedMemberId}
-                    onNavigateTab={(t) => selectTab(t)}
-                    onOpenBackup={() => {
-                      setSettingsSubModal('backup');
-                      selectTab('pengaturan');
-                    }}
-                    onOpenAllTools={() => setShowAllTools(true)}
-                    onOpenTool={(tool) => setActiveTool(tool)}
-                    onOpenPdfTool={(pdfTool) => setPdfStudioTool(pdfTool)}
-                    onPreviewDoc={setPreviewDoc}
-                    onOpenAddDoc={() => setShowAddDoc(true)}
-                    onOpenWidgetSettings={() => {
-                      setSettingsSubModal('widgets');
-                      selectTab('pengaturan');
-                    }}
-                    onNotify={notify}
-                  />
-                )}
+            <motion.div
+              key={activeTab}
+              initial={{ opacity: 0.92, x: tabDirection * 14 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+            >
+              {activeTab === 'beranda' && (
+                <BerandaView
+                  profile={meta.profile}
+                  settings={meta.settings}
+                  documents={documents}
+                  members={meta.members}
+                  widgets={meta.widgets}
+                  selectedMemberId={selectedMemberId}
+                  lang={lang}
+                  onSelectMember={setSelectedMemberId}
+                  onNavigateTab={selectTab}
+                  onOpenBackup={handleOpenBackup}
+                  onOpenAllTools={handleOpenAllTools}
+                  onOpenTool={handleOpenTool}
+                  onOpenPdfTool={handleOpenPdfTool}
+                  onPreviewDoc={setPreviewDoc}
+                  onOpenAddDoc={handleOpenAddDoc}
+                  onOpenWidgetSettings={handleOpenWidgetSettings}
+                  onNotify={notify}
+                />
+              )}
 
-                {activeTab === 'brankas' && (
-                  <BrankasView
-                    documents={documents}
-                    members={meta.members}
-                    selectedMemberId={selectedMemberId}
-                    lang={lang}
-                    onSelectMember={setSelectedMemberId}
-                    onPreviewDoc={setPreviewDoc}
-                    onOpenAddDoc={() => setShowAddDoc(true)}
-                    onOpenFamily={() => setActiveTool('family')}
-                    onToggleFavorite={handleToggleFavorite}
-                    onNotify={notify}
-                  />
-                )}
+              {activeTab === 'brankas' && (
+                <BrankasView
+                  documents={documents}
+                  members={meta.members}
+                  selectedMemberId={selectedMemberId}
+                  lang={lang}
+                  onSelectMember={setSelectedMemberId}
+                  onPreviewDoc={setPreviewDoc}
+                  onOpenAddDoc={handleOpenAddDoc}
+                  onOpenFamily={handleOpenFamily}
+                  onToggleFavorite={handleToggleFavorite}
+                  onNotify={notify}
+                />
+              )}
 
-                {activeTab === 'paket' && (
-                  <PaketView
-                    packages={meta.packages}
-                    documents={documents}
-                    lang={lang}
-                    openCustomTrigger={paketCustomTrigger}
-                    onUpdatePackages={(next: DocumentPackage[]) =>
-                      updateMetaState({ ...meta, packages: next })
-                    }
-                    onNotify={notify}
-                  />
-                )}
+              {activeTab === 'paket' && (
+                <PaketView
+                  packages={meta.packages}
+                  documents={documents}
+                  lang={lang}
+                  openCustomTrigger={paketCustomTrigger}
+                  onUpdatePackages={handleUpdatePackages}
+                  onNotify={notify}
+                />
+              )}
 
-                {activeTab === 'pengingat' && (
-                  <PengingatView
-                    documents={documents}
-                    reminders={meta.reminders}
-                    lang={lang}
-                    openAddTrigger={pengingatAddTrigger}
-                    onUpdateReminders={(next: CustomReminder[]) =>
-                      updateMetaState({ ...meta, reminders: next })
-                    }
-                    onPreviewDoc={setPreviewDoc}
-                  />
-                )}
+              {activeTab === 'pengingat' && (
+                <PengingatView
+                  documents={documents}
+                  reminders={meta.reminders}
+                  lang={lang}
+                  openAddTrigger={pengingatAddTrigger}
+                  onUpdateReminders={handleUpdateReminders}
+                  onPreviewDoc={setPreviewDoc}
+                />
+              )}
 
-                {activeTab === 'pengaturan' && (
-                  <PengaturanView
-                    profile={meta.profile}
-                    settings={meta.settings}
-                    documents={documents}
-                    members={meta.members}
-                    widgets={meta.widgets}
-                    deletedDocs={deletedDocs}
-                    isDefaultPin={meta.isDefaultPin}
-                    hasPinConfigured={meta.hasPinConfigured}
-                    securityQuestion={meta.securityQuestion}
-                    isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
-                    initialSubModal={settingsSubModal}
-                    onClearInitialSubModal={() => setSettingsSubModal(null)}
-                    onUpdateProfile={(next: UserProfile) =>
-                      updateMetaState({ ...meta, profile: next })
-                    }
-                    onUpdateSettings={(next: VaultSettings) =>
-                      updateMetaState({ ...meta, settings: next })
-                    }
-                    onUpdateMembers={(next: FamilyMember[]) =>
-                      updateMetaState({ ...meta, members: next })
-                    }
-                    onUpdateWidgets={(next: WidgetConfig[]) =>
-                      updateMetaState({ ...meta, widgets: next })
-                    }
-                    onChangePin={handleChangePin}
-                    onTogglePinEnabled={handleTogglePinEnabled}
-                    onRemovePin={handleRemovePin}
-                    onUpdateSecurityQuestion={handleUpdateSecurityQuestion}
-                    onResetPinWithAnswer={handleResetPinWithAnswer}
-                    onLockNow={() => setIsLocked(true)}
-                    onExportBackup={handleExportBackup}
-                    onRestoreBackup={handleRestoreBackup}
-                    onRestoreDeletedDoc={handleRestoreDeletedDoc}
-                    onPermanentDeleteDoc={handlePermanentDeleteDoc}
-                    onStartTour={() => setShowTour(true)}
-                    onTriggerAppUpdate={(u) => setAvailableUpdate(u)}
-                    onNotify={notify}
-                  />
-                )}
-              </motion.div>
-            </AnimatePresence>
+              {activeTab === 'pengaturan' && (
+                <PengaturanView
+                  profile={meta.profile}
+                  settings={meta.settings}
+                  documents={documents}
+                  members={meta.members}
+                  widgets={meta.widgets}
+                  deletedDocs={deletedDocs}
+                  isDefaultPin={meta.isDefaultPin}
+                  hasPinConfigured={meta.hasPinConfigured}
+                  securityQuestion={meta.securityQuestion}
+                  isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
+                  initialSubModal={settingsSubModal}
+                  onClearInitialSubModal={handleClearInitialSubModal}
+                  onUpdateProfile={handleUpdateProfile}
+                  onUpdateSettings={handleUpdateSettings}
+                  onUpdateMembers={handleUpdateMembers}
+                  onUpdateWidgets={handleUpdateWidgets}
+                  onChangePin={handleChangePin}
+                  onTogglePinEnabled={handleTogglePinEnabled}
+                  onRemovePin={handleRemovePin}
+                  onUpdateSecurityQuestion={handleUpdateSecurityQuestion}
+                  onResetPinWithAnswer={handleResetPinWithAnswer}
+                  onLockNow={handleLockNow}
+                  onExportBackup={handleExportBackup}
+                  onRestoreBackup={handleRestoreBackup}
+                  onRestoreDeletedDoc={handleRestoreDeletedDoc}
+                  onPermanentDeleteDoc={handlePermanentDeleteDoc}
+                  onStartTour={handleStartTour}
+                  onTriggerAppUpdate={handleTriggerAppUpdate}
+                  onNotify={notify}
+                />
+              )}
+            </motion.div>
           </main>
         </div>
       </div>
@@ -998,7 +1141,7 @@ export default function App() {
             onTouchStart={handleDockTouchStart}
             onTouchMove={handleDockTouchMove}
             onTouchEnd={handleDockTouchEnd}
-            className="pointer-events-auto w-full max-w-[430px] rounded-full softglass-elevated px-1.5 py-1.5 flex items-center justify-between gap-1 shadow-2xl overflow-visible touch-pan-y select-none"
+            className="pointer-events-auto w-full max-w-[430px] rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 px-1.5 py-1.5 flex items-center justify-between gap-1 shadow-xl overflow-visible touch-pan-y select-none"
           >
             {[
               { id: 'beranda' as ActiveTab, label: lang === 'id' ? 'Beranda' : 'Home', icon: Home },
@@ -1037,7 +1180,7 @@ export default function App() {
             <motion.button
               type="button"
               whileTap={{ scale: 0.92 }}
-              onClick={() => setShowAddDoc(true)}
+              onClick={() => setShowDirectScanner(true)}
               aria-label="Pindai atau tambah dokumen"
               className="relative z-10 h-[62px] w-[62px] -mt-4 shrink-0 mx-1 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
             >
@@ -1080,41 +1223,61 @@ export default function App() {
         </LayoutGroup>
       </nav>
 
-      {/* Modals */}
-      <AnimatePresence>
-        {previewDoc && (
-          <DocumentPreviewModal
-            doc={previewDoc}
-            members={meta.members}
-            lang={lang}
-            onClose={() => setPreviewDoc(null)}
-            onUpdateDoc={async (updated) => {
-              await handleSaveDoc(updated);
-              setPreviewDoc(updated);
-            }}
-            onDeleteDoc={handleSoftDeleteDoc}
-            onNotify={notify}
-          />
-        )}
-      </AnimatePresence>
+      {/* Modals (Code-Split Lazy Chunks) */}
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {previewDoc && (
+            <DocumentPreviewModal
+              doc={previewDoc}
+              members={meta.members}
+              lang={lang}
+              onClose={() => setPreviewDoc(null)}
+              onUpdateDoc={async (updated) => {
+                await handleSaveDoc(updated);
+                setPreviewDoc(updated);
+              }}
+              onDeleteDoc={handleSoftDeleteDoc}
+              onNotify={notify}
+            />
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence>
-        {showAddDoc && (
-          <AddDocumentModal
-            members={meta.members}
-            askScanType={meta.settings.askScanType}
-            smartCamera={meta.settings.smartCamera}
-            lang={lang}
-            initialFiles={initialImportFiles}
-            onConsumeInitialFiles={() => setInitialImportFiles(null)}
-            onClose={() => {
-              setShowAddDoc(false);
-              setInitialImportFiles(null);
-            }}
-            onSaveDocument={handleSaveDoc}
-          />
-        )}
-      </AnimatePresence>
+        <AnimatePresence>
+          {showDirectScanner && (
+            <CamScannerModal
+              lang={lang}
+              smartCamera={meta.settings.smartCamera}
+              onClose={() => setShowDirectScanner(false)}
+              onComplete={(res) => {
+                setShowDirectScanner(false);
+                setInitialScanResult(res);
+                setShowAddDoc(true);
+              }}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {showAddDoc && (
+            <AddDocumentModal
+              members={meta.members}
+              askScanType={meta.settings.askScanType}
+              smartCamera={meta.settings.smartCamera}
+              lang={lang}
+              initialFiles={initialImportFiles}
+              onConsumeInitialFiles={() => setInitialImportFiles(null)}
+              initialScanResult={initialScanResult}
+              onConsumeInitialScanResult={() => setInitialScanResult(null)}
+              onClose={() => {
+                setShowAddDoc(false);
+                setInitialImportFiles(null);
+                setInitialScanResult(null);
+              }}
+              onSaveDocument={handleSaveDoc}
+            />
+          )}
+        </AnimatePresence>
+      </Suspense>
 
       {/* Hidden Direct Gallery & PDF Import Inputs for Brankas 3-dot Menu */}
       <input
@@ -1157,7 +1320,7 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowTrashModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 sm:p-4"
             >
               <motion.div
                 initial={{ y: 20, opacity: 0, scale: 0.97 }}
@@ -1212,6 +1375,8 @@ export default function App() {
                               <img
                                 src={d.pages[0]}
                                 alt={d.title}
+                                loading="lazy"
+                                decoding="async"
                                 className="max-h-full max-w-full object-contain rounded"
                               />
                             ) : (
@@ -1255,87 +1420,89 @@ export default function App() {
         </AnimatePresence>
       </ModalPortal>
 
-      <AnimatePresence>
-        {showSearch && (
-          <QuickSearchModal
-            documents={documents}
-            lang={lang}
-            onClose={() => setShowSearch(false)}
-            onPreviewDoc={setPreviewDoc}
-            onNotify={notify}
-          />
-        )}
-      </AnimatePresence>
+      <Suspense fallback={null}>
+        <AnimatePresence>
+          {showSearch && (
+            <QuickSearchModal
+              documents={documents}
+              lang={lang}
+              onClose={() => setShowSearch(false)}
+              onPreviewDoc={setPreviewDoc}
+              onNotify={notify}
+            />
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence>
-        {showAllTools && (
-          <AllToolsSheet
-            lang={lang}
-            onClose={() => setShowAllTools(false)}
-            onOpenPaket={() => selectTab('paket')}
-            onSelectTool={(t) => setActiveTool(t)}
-            onSelectPdfTool={(pdfTool) => setPdfStudioTool(pdfTool)}
-          />
-        )}
-      </AnimatePresence>
+        <AnimatePresence>
+          {showAllTools && (
+            <AllToolsSheet
+              lang={lang}
+              onClose={() => setShowAllTools(false)}
+              onOpenPaket={() => selectTab('paket')}
+              onSelectTool={(t) => setActiveTool(t)}
+              onSelectPdfTool={(pdfTool) => setPdfStudioTool(pdfTool)}
+            />
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence>
-        {activeTool && (
-          <ActiveToolModal
-            tool={activeTool}
-            documents={documents}
-            members={meta.members}
-            selectedMemberId={selectedMemberId}
-            profile={meta.profile}
-            signatureDataUrl={meta.signatureDataUrl}
-            lang={lang}
-            onClose={() => setActiveTool(null)}
-            onSaveSignature={(sig) => updateMetaState({ ...meta, signatureDataUrl: sig })}
-            onUpdateDocument={handleSaveDoc}
-            onUpdateMembers={(next) => updateMetaState({ ...meta, members: next })}
-            onOpenBrankasForMember={(memberId) => {
-              setSelectedMemberId(memberId);
-              selectTab('brankas');
-            }}
-            onOpenPengingat={() => selectTab('pengingat')}
-            onPreviewDoc={setPreviewDoc}
-            onNotify={notify}
-          />
-        )}
-      </AnimatePresence>
+        <AnimatePresence>
+          {activeTool && (
+            <ActiveToolModal
+              tool={activeTool}
+              documents={documents}
+              members={meta.members}
+              selectedMemberId={selectedMemberId}
+              profile={meta.profile}
+              signatureDataUrl={meta.signatureDataUrl}
+              lang={lang}
+              onClose={() => setActiveTool(null)}
+              onSaveSignature={(sig) => updateMetaFields({ signatureDataUrl: sig })}
+              onUpdateDocument={handleSaveDoc}
+              onUpdateMembers={(next) => updateMetaFields({ members: next })}
+              onOpenBrankasForMember={(memberId) => {
+                setSelectedMemberId(memberId);
+                selectTab('brankas');
+              }}
+              onOpenPengingat={() => selectTab('pengingat')}
+              onPreviewDoc={setPreviewDoc}
+              onNotify={notify}
+            />
+          )}
+        </AnimatePresence>
 
-      <AnimatePresence>
-        {pdfStudioTool && (
-          <PdfStudioModal
-            initialTool={pdfStudioTool}
-            documents={documents}
-            members={meta.members}
-            lang={lang}
-            onClose={() => setPdfStudioTool(null)}
-            onSaveToVault={handleSaveDoc}
-            onNotify={notify}
-          />
-        )}
-      </AnimatePresence>
+        <AnimatePresence>
+          {pdfStudioTool && (
+            <PdfStudioModal
+              initialTool={pdfStudioTool}
+              documents={documents}
+              members={meta.members}
+              lang={lang}
+              onClose={() => setPdfStudioTool(null)}
+              onSaveToVault={handleSaveDoc}
+              onNotify={notify}
+            />
+          )}
+        </AnimatePresence>
 
-      {/* Feature Tour Overlay */}
-      <AnimatePresence>
-        {showTour && (
-          <OnboardingFlow
-            lang={lang}
-            tourOnly
-            onCloseTour={() => setShowTour(false)}
-            onComplete={async () => setShowTour(false)}
-          />
-        )}
-      </AnimatePresence>
+        {/* Feature Tour Overlay */}
+        <AnimatePresence>
+          {showTour && (
+            <OnboardingFlow
+              lang={lang}
+              tourOnly
+              onCloseTour={() => setShowTour(false)}
+              onComplete={async () => setShowTour(false)}
+            />
+          )}
+        </AnimatePresence>
 
-      {/* In-App Auto-Update Modal */}
-      <AppUpdateModal
-        update={availableUpdate}
-        lang={lang}
-        onClose={() => setAvailableUpdate(null)}
-      />
+        {/* In-App Auto-Update Modal */}
+        <AppUpdateModal
+          update={availableUpdate}
+          lang={lang}
+          onClose={() => setAvailableUpdate(null)}
+        />
+      </Suspense>
 
       {/* Toast Notification */}
       <AnimatePresence>
@@ -1344,7 +1511,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] rounded-2xl bg-slate-900/90 dark:bg-sky-600/95 backdrop-blur-md text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] rounded-2xl bg-slate-900 dark:bg-sky-600 text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
           >
             {toast}
           </motion.div>

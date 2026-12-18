@@ -1,5 +1,4 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useMemo, useState } from 'react';
 import {
   Check,
   Clock,
@@ -34,7 +33,7 @@ interface InteractiveWidgetsProps {
   onNotify: (msg: string) => void;
 }
 
-export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
+export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = React.memo(({
   widgets,
   documents,
   members,
@@ -47,22 +46,30 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
   onNotify,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
-  const activeDocs = documents.filter((d) => !d.deletedAt);
-  const pinnedDocs = activeDocs.filter((d) => d.isPinnedWidget).slice(0, 4);
+  const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
+  const pinnedDocs = useMemo(() => activeDocs.filter((d) => d.isPinnedWidget).slice(0, 4), [activeDocs]);
 
-  const now = new Date();
-  const expiringDocs = activeDocs
-    .filter((d) => d.expiryDate)
-    .map((d) => {
-      const diffDays = Math.ceil(
-        (new Date(d.expiryDate!).getTime() - now.getTime()) / 86400_000
-      );
-      return { doc: d, diffDays };
-    })
-    .sort((a, b) => a.diffDays - b.diffDays)
-    .slice(0, 3);
+  const expiringDocs = useMemo(() => {
+    const nowMs = Date.now();
+    return activeDocs
+      .filter((d) => d.expiryDate)
+      .map((d) => {
+        const diffDays = Math.ceil((new Date(d.expiryDate!).getTime() - nowMs) / 86400_000);
+        return { doc: d, diffDays };
+      })
+      .sort((a, b) => a.diffDays - b.diffDays)
+      .slice(0, 3);
+  }, [activeDocs]);
 
-  const enabledWidgets = widgets.filter((w) => w.enabled);
+  const memberCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of activeDocs) {
+      map.set(d.ownerId, (map.get(d.ownerId) || 0) + 1);
+    }
+    return map;
+  }, [activeDocs]);
+
+  const enabledWidgets = useMemo(() => widgets.filter((w) => w.enabled), [widgets]);
   if (enabledWidgets.length === 0) return null;
 
   const handleCopyNumber = async (e: React.MouseEvent, doc: VaultDocument) => {
@@ -101,9 +108,8 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
         {enabledWidgets.map((widget) => {
           if (widget.type === 'pinned_docs') {
             return (
-              <motion.div
+              <div
                 key={widget.id}
-                layout
                 className="softglass rounded-3xl p-4 flex flex-col justify-between"
               >
                 <div className="flex items-center justify-between mb-3">
@@ -192,15 +198,14 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                     ))}
                   </div>
                 )}
-              </motion.div>
+              </div>
             );
           }
 
           if (widget.type === 'expiry_radar') {
             return (
-              <motion.div
+              <div
                 key={widget.id}
-                layout
                 className="softglass rounded-3xl p-4 flex flex-col justify-between"
               >
                 <div className="flex items-center justify-between mb-3">
@@ -277,15 +282,14 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                     })}
                   </div>
                 )}
-              </motion.div>
+              </div>
             );
           }
 
           if (widget.type === 'family_switch') {
             return (
-              <motion.div
+              <div
                 key={widget.id}
-                layout
                 className="softglass rounded-3xl p-4 flex flex-col justify-between"
               >
                 <div className="flex items-center justify-between mb-3">
@@ -318,7 +322,7 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                     <span className="tabular-nums opacity-85">{activeDocs.length}</span>
                   </button>
                   {members.map((m) => {
-                    const count = activeDocs.filter((d) => d.ownerId === m.id).length;
+                    const count = memberCounts.get(m.id) || 0;
                     const active = selectedMemberId === m.id;
                     return (
                       <button
@@ -345,7 +349,7 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
                     );
                   })}
                 </div>
-              </motion.div>
+              </div>
             );
           }
 
@@ -354,4 +358,4 @@ export const InteractiveWidgets: React.FC<InteractiveWidgetsProps> = ({
       </div>
     </section>
   );
-};
+});

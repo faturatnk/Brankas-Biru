@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   BookOpen,
@@ -36,7 +36,7 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   home: Home,
 };
 
-export const PaketView: React.FC<PaketViewProps> = ({
+export const PaketView: React.FC<PaketViewProps> = React.memo(({
   packages,
   documents,
   lang,
@@ -55,10 +55,11 @@ export const PaketView: React.FC<PaketViewProps> = ({
     }
   }, [openCustomTrigger]);
 
-  const activeDocs = documents.filter((d) => !d.deletedAt);
+  const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
+  const activeDocIdSet = useMemo(() => new Set(activeDocs.map((d) => d.id)), [activeDocs]);
 
   const countMatched = (pkg: DocumentPackage) =>
-    pkg.requirements.filter((r) => r.docId && activeDocs.some((d) => d.id === r.docId)).length;
+    pkg.requirements.filter((r) => r.docId && activeDocIdSet.has(r.docId)).length;
 
   const handleAssignDoc = (pkgId: string, reqId: string, docId: string) => {
     const updated = packages.map((p) => {
@@ -221,7 +222,7 @@ export const PaketView: React.FC<PaketViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedPkg(null)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
             >
               <motion.div
                 initial={{ y: 24, opacity: 0, scale: 0.98 }}
@@ -318,7 +319,7 @@ export const PaketView: React.FC<PaketViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowCustomModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
             >
               <motion.form
                 initial={{ scale: 0.95, opacity: 0 }}
@@ -380,4 +381,4 @@ export const PaketView: React.FC<PaketViewProps> = ({
       </ModalPortal>
     </div>
   );
-};
+});

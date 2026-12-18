@@ -14,7 +14,44 @@ export const DEFAULT_QUAD: Quad = [
   { x: 0.08, y: 0.9 },
 ];
 
-// Fast Sobel + luminance contrast document quad detector (safe for 60fps viewfinder)
+// Reusable buffers for zero-allocation real-time viewfinder detection
+const DETECT_W = 128;
+const DETECT_H = 128;
+let detectCanvas: HTMLCanvasElement | null = null;
+let detectCtx: CanvasRenderingContext2D | null = null;
+const detectGray = new Float32Array(DETECT_W * DETECT_H);
+const detectEdges = new Float32Array(DETECT_W * DETECT_H);
+
+function getDetectContext(): CanvasRenderingContext2D | null {
+  if (typeof document === 'undefined') return null;
+  if (!detectCanvas) {
+    detectCanvas = document.createElement('canvas');
+    detectCanvas.width = DETECT_W;
+    detectCanvas.height = DETECT_H;
+    detectCtx = detectCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  return detectCtx;
+}
+
+// Precomputed 256-entry filter LUTs to eliminate Math.pow / repeated clamping per pixel
+const MAGIC_STRETCH_LUT = new Uint8Array(256);
+const BW_LUT = new Uint8Array(256);
+const LIGHTEN_LUT = new Uint8Array(256);
+
+for (let i = 0; i < 256; i++) {
+  const stretched = ((i - 22) / 210) * 255;
+  MAGIC_STRETCH_LUT[i] = stretched < 0 ? 0 : stretched > 255 ? 255 : Math.round(stretched);
+
+  const norm = i / 255;
+  const contrasted =
+    norm < 0.48 ? Math.pow(norm, 1.45) * 220 : 255 - Math.pow(1 - norm, 2.2) * 200;
+  BW_LUT[i] = contrasted < 0 ? 0 : contrasted > 255 ? 255 : Math.round(contrasted);
+
+  const lightened = Math.pow(norm, 0.65) * 255;
+  LIGHTEN_LUT[i] = lightened < 0 ? 0 : lightened > 255 ? 255 : Math.round(lightened);
+}
+
+// Fast zero-allocation Sobel + luminance contrast document quad detector
 export function detectDocumentQuad(
   source: HTMLVideoElement | HTMLImageElement | HTMLCanvasElement
 ): { quad: Quad; confidence: number } {
@@ -35,106 +72,122 @@ export function detectDocumentQuad(
     return { quad: DEFAULT_QUAD, confidence: 0 };
   }
 
-  const W = 160;
-  const H = 160;
-  const canvas = document.createElement('canvas');
-  canvas.width = W;
-  canvas.height = H;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  const ctx = getDetectContext();
   if (!ctx) return { quad: DEFAULT_QUAD, confidence: 0 };
 
-  ctx.drawImage(source, 0, 0, W, H);
-  const { data } = ctx.getImageData(0, 0, W, H);
+  ctx.drawImage(source, 0, 0, DETECT_W, DETECT_H);
+  const { data } = ctx.getImageData(0, 0, DETECT_W, DETECT_H);
 
-  // Convert to grayscale luminance
-  const gray = new Float32Array(W * H);
   let meanLum = 0;
-  for (let i = 0; i < W * H; i++) {
+  const totalPixels = DETECT_W * DETECT_H;
+  for (let i = 0; i < totalPixels; i++) {
     const o = i * 4;
     const lum = 0.299 * data[o] + 0.587 * data[o + 1] + 0.114 * data[o + 2];
-    gray[i] = lum;
+    detectGray[i] = lum;
     meanLum += lum;
   }
-  meanLum /= W * H;
+  meanLum /= totalPixels;
 
-  // Sobel edge magnitude + bright-region score
-  const edges = new Float32Array(W * H);
   let maxEdge = 1;
-  for (let y = 1; y < H - 1; y++) {
-    for (let x = 1; x < W - 1; x++) {
-      const idx = y * W + x;
+  for (let y = 1; y < DETECT_H - 1; y++) {
+    const rowOff = y * DETECT_W;
+    const prevOff = rowOff - DETECT_W;
+    const nextOff = rowOff + DETECT_W;
+    for (let x = 1; x < DETECT_W - 1; x++) {
+      const idx = rowOff + x;
       const gx =
-        -gray[(y - 1) * W + (x - 1)] +
-        gray[(y - 1) * W + (x + 1)] -
-        2 * gray[y * W + (x - 1)] +
-        2 * gray[y * W + (x + 1)] -
-        gray[(y + 1) * W + (x - 1)] +
-        gray[(y + 1) * W + (x + 1)];
+        -detectGray[prevOff + x - 1] +
+        detectGray[prevOff + x + 1] -
+        2 * detectGray[rowOff + x - 1] +
+        2 * detectGray[rowOff + x + 1] -
+        detectGray[nextOff + x - 1] +
+        detectGray[nextOff + x + 1];
       const gy =
-        -gray[(y - 1) * W + (x - 1)] -
-        2 * gray[(y - 1) * W + x] -
-        gray[(y - 1) * W + (x + 1)] +
-        gray[(y + 1) * W + (x - 1)] +
-        2 * gray[(y + 1) * W + x] +
-        gray[(y + 1) * W + (x + 1)];
-      const mag = Math.hypot(gx, gy);
-      edges[idx] = mag;
+        -detectGray[prevOff + x - 1] -
+        2 * detectGray[prevOff + x] -
+        detectGray[prevOff + x + 1] +
+        detectGray[nextOff + x - 1] +
+        2 * detectGray[nextOff + x] +
+        detectGray[nextOff + x + 1];
+      const mag = Math.abs(gx) + Math.abs(gy);
+      detectEdges[idx] = mag;
       if (mag > maxEdge) maxEdge = mag;
     }
   }
 
-  const edgeThreshold = Math.max(38, maxEdge * 0.26);
+  const edgeThreshold = Math.max(46, maxEdge * 0.26);
 
-  // Find extremal corner candidates maximizing (distance from center) among strong edges
-  let bestTL = { x: W * 0.1, y: H * 0.1, score: -Infinity };
-  let bestTR = { x: W * 0.9, y: H * 0.1, score: -Infinity };
-  let bestBR = { x: W * 0.9, y: H * 0.9, score: -Infinity };
-  let bestBL = { x: W * 0.1, y: H * 0.9, score: -Infinity };
+  let bestTLX = DETECT_W * 0.1;
+  let bestTLY = DETECT_H * 0.1;
+  let bestTLScore = -Infinity;
+  let bestTRX = DETECT_W * 0.9;
+  let bestTRY = DETECT_H * 0.1;
+  let bestTRScore = -Infinity;
+  let bestBRX = DETECT_W * 0.9;
+  let bestBRY = DETECT_H * 0.9;
+  let bestBRScore = -Infinity;
+  let bestBLX = DETECT_W * 0.1;
+  let bestBLY = DETECT_H * 0.9;
+  let bestBLScore = -Infinity;
   let strongEdgeCount = 0;
 
   const margin = 4;
-  for (let y = margin; y < H - margin; y++) {
-    for (let x = margin; x < W - margin; x++) {
-      const idx = y * W + x;
-      const e = edges[idx];
+  const halfMax = DETECT_W * 0.55;
+  const halfMin = DETECT_W * 0.45;
+  for (let y = margin; y < DETECT_H - margin; y++) {
+    const rowOff = y * DETECT_W;
+    for (let x = margin; x < DETECT_W - margin; x++) {
+      const e = detectEdges[rowOff + x];
       if (e < edgeThreshold) continue;
       strongEdgeCount++;
 
-      // Weight edge strength with corner projection
-      const wBonus = e * 0.25;
-      const tlScore = -x - y + wBonus;
-      const trScore = x - y + wBonus;
-      const brScore = x + y + wBonus;
-      const blScore = -x + y + wBonus;
-
-      if (x < W * 0.55 && y < H * 0.55 && tlScore > bestTL.score) {
-        bestTL = { x, y, score: tlScore };
+      const wBonus = e * 0.22;
+      if (x < halfMax && y < halfMax) {
+        const s = -x - y + wBonus;
+        if (s > bestTLScore) {
+          bestTLScore = s;
+          bestTLX = x;
+          bestTLY = y;
+        }
       }
-      if (x > W * 0.45 && y < H * 0.55 && trScore > bestTR.score) {
-        bestTR = { x, y, score: trScore };
+      if (x > halfMin && y < halfMax) {
+        const s = x - y + wBonus;
+        if (s > bestTRScore) {
+          bestTRScore = s;
+          bestTRX = x;
+          bestTRY = y;
+        }
       }
-      if (x > W * 0.45 && y > H * 0.45 && brScore > bestBR.score) {
-        bestBR = { x, y, score: brScore };
+      if (x > halfMin && y > halfMin) {
+        const s = x + y + wBonus;
+        if (s > bestBRScore) {
+          bestBRScore = s;
+          bestBRX = x;
+          bestBRY = y;
+        }
       }
-      if (x < W * 0.55 && y > H * 0.45 && blScore > bestBL.score) {
-        bestBL = { x, y, score: blScore };
+      if (x < halfMax && y > halfMin) {
+        const s = -x + y + wBonus;
+        if (s > bestBLScore) {
+          bestBLScore = s;
+          bestBLX = x;
+          bestBLY = y;
+        }
       }
     }
   }
 
-  // Fallback if image is very dark or featureless
-  if (strongEdgeCount < 45 || meanLum < 12) {
+  if (strongEdgeCount < 30 || meanLum < 12) {
     return { quad: DEFAULT_QUAD, confidence: 0.12 };
   }
 
   const quad: Quad = [
-    { x: clamp(bestTL.x / W, 0.02, 0.48), y: clamp(bestTL.y / H, 0.02, 0.48) },
-    { x: clamp(bestTR.x / W, 0.52, 0.98), y: clamp(bestTR.y / H, 0.02, 0.48) },
-    { x: clamp(bestBR.x / W, 0.52, 0.98), y: clamp(bestBR.y / H, 0.52, 0.98) },
-    { x: clamp(bestBL.x / W, 0.02, 0.48), y: clamp(bestBL.y / H, 0.52, 0.98) },
+    { x: clamp(bestTLX / DETECT_W, 0.02, 0.48), y: clamp(bestTLY / DETECT_H, 0.02, 0.48) },
+    { x: clamp(bestTRX / DETECT_W, 0.52, 0.98), y: clamp(bestTRY / DETECT_H, 0.02, 0.48) },
+    { x: clamp(bestBRX / DETECT_W, 0.52, 0.98), y: clamp(bestBRY / DETECT_H, 0.52, 0.98) },
+    { x: clamp(bestBLX / DETECT_W, 0.02, 0.48), y: clamp(bestBLY / DETECT_H, 0.52, 0.98) },
   ];
 
-  // Compute normalized polygon area using shoelace formula
   const area = Math.abs(
     0.5 *
       (quad[0].x * quad[1].y -
@@ -147,9 +200,8 @@ export function detectDocumentQuad(
         quad[0].x * quad[3].y)
   );
 
-  // Reasonable document fills 18% to 92% of the camera frame
   const areaScore = area >= 0.18 && area <= 0.94 ? 0.6 : 0.2;
-  const edgeScore = Math.min(0.4, (strongEdgeCount / 900) * 0.4);
+  const edgeScore = Math.min(0.4, (strongEdgeCount / 580) * 0.4);
   const confidence = clamp(areaScore + edgeScore, 0, 1);
 
   return { quad, confidence };
@@ -159,7 +211,6 @@ function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
 
-// Solves 8x8 linear system for planar homography matrix H mapping dst(x,y) -> src(u,v)
 function computeHomography(
   src: [Point, Point, Point, Point],
   dst: [Point, Point, Point, Point]
@@ -179,7 +230,6 @@ function computeHomography(
     b.push(dy);
   }
 
-  // Gaussian elimination with partial pivoting
   const n = 8;
   for (let i = 0; i < n; i++) {
     let maxRow = i;
@@ -220,15 +270,281 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function runWarpAndFilterSync(
+  srcPixels: Uint8ClampedArray,
+  sw: number,
+  sh: number,
+  outW: number,
+  outH: number,
+  H: number[],
+  filter: ScanFilter
+): Uint8ClampedArray {
+  const dstPixels = new Uint8ClampedArray(outW * outH * 4);
+  const h0 = H[0],
+    h1 = H[1],
+    h2 = H[2],
+    h3 = H[3],
+    h4 = H[4],
+    h5 = H[5],
+    h6 = H[6],
+    h7 = H[7];
+  const swM1 = sw - 1;
+  const shM1 = sh - 1;
+
+  for (let y = 0; y < outH; y++) {
+    let numX = h1 * y + h2;
+    let numY = h4 * y + h5;
+    let den = h7 * y + 1;
+    let outIdx = y * outW * 4;
+
+    for (let x = 0; x < outW; x++) {
+      const invDen = 1 / den;
+      const sx = numX * invDen;
+      const sy = numY * invDen;
+
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+
+      if (sx < 0 || sy < 0 || x0 >= swM1 || y0 >= shM1) {
+        const cx = sx < 0 ? 0 : sx > swM1 ? swM1 : Math.round(sx);
+        const cy = sy < 0 ? 0 : sy > shM1 ? shM1 : Math.round(sy);
+        const sIdx = (cy * sw + cx) * 4;
+        dstPixels[outIdx] = srcPixels[sIdx];
+        dstPixels[outIdx + 1] = srcPixels[sIdx + 1];
+        dstPixels[outIdx + 2] = srcPixels[sIdx + 2];
+        dstPixels[outIdx + 3] = 255;
+      } else {
+        const fx = sx - x0;
+        const fy = sy - y0;
+        const ifx = 1 - fx;
+        const ify = 1 - fy;
+        const w00 = ifx * ify;
+        const w10 = fx * ify;
+        const w01 = ifx * fy;
+        const w11 = fx * fy;
+
+        const i00 = (y0 * sw + x0) * 4;
+        const i10 = i00 + 4;
+        const i01 = i00 + sw * 4;
+        const i11 = i01 + 4;
+
+        dstPixels[outIdx] =
+          srcPixels[i00] * w00 +
+          srcPixels[i10] * w10 +
+          srcPixels[i01] * w01 +
+          srcPixels[i11] * w11;
+        dstPixels[outIdx + 1] =
+          srcPixels[i00 + 1] * w00 +
+          srcPixels[i10 + 1] * w10 +
+          srcPixels[i01 + 1] * w01 +
+          srcPixels[i11 + 1] * w11;
+        dstPixels[outIdx + 2] =
+          srcPixels[i00 + 2] * w00 +
+          srcPixels[i10 + 2] * w10 +
+          srcPixels[i01 + 2] * w01 +
+          srcPixels[i11 + 2] * w11;
+        dstPixels[outIdx + 3] = 255;
+      }
+
+      numX += h0;
+      numY += h3;
+      den += h6;
+      outIdx += 4;
+    }
+  }
+
+  if (filter !== 'original') {
+    applyColorFilterFast(dstPixels, filter);
+  }
+  return dstPixels;
+}
+
+function applyColorFilterFast(pixels: Uint8ClampedArray, filter: ScanFilter) {
+  const len = pixels.length;
+  if (filter === 'magic') {
+    for (let i = 0; i < len; i += 4) {
+      let r = MAGIC_STRETCH_LUT[pixels[i]];
+      let g = MAGIC_STRETCH_LUT[pixels[i + 1]];
+      let b = MAGIC_STRETCH_LUT[pixels[i + 2]];
+
+      const avg = (r + g + b) * 0.333333;
+      r = avg + (r - avg) * 1.18;
+      g = avg + (g - avg) * 1.18;
+      b = avg + (b - avg) * 1.18;
+
+      pixels[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+      pixels[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+      pixels[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+    }
+  } else if (filter === 'bw') {
+    for (let i = 0; i < len; i += 4) {
+      const lum = (0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2]) | 0;
+      const v = BW_LUT[lum < 0 ? 0 : lum > 255 ? 255 : lum];
+      pixels[i] = v;
+      pixels[i + 1] = v;
+      pixels[i + 2] = v;
+    }
+  } else if (filter === 'lighten') {
+    for (let i = 0; i < len; i += 4) {
+      pixels[i] = LIGHTEN_LUT[pixels[i]];
+      pixels[i + 1] = LIGHTEN_LUT[pixels[i + 1]];
+      pixels[i + 2] = LIGHTEN_LUT[pixels[i + 2]];
+    }
+  }
+}
+
+// Inline Web Worker so heavy perspective warping never blocks the UI thread
+let warpWorker: Worker | null | undefined;
+let workerJobId = 0;
+
+function getWarpWorker(): Worker | null {
+  if (warpWorker !== undefined) return warpWorker;
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL === 'undefined') {
+    warpWorker = null;
+    return null;
+  }
+  try {
+    const workerCode = `
+      const MAGIC_STRETCH_LUT = new Uint8Array(256);
+      const BW_LUT = new Uint8Array(256);
+      const LIGHTEN_LUT = new Uint8Array(256);
+      for (let i = 0; i < 256; i++) {
+        const stretched = ((i - 22) / 210) * 255;
+        MAGIC_STRETCH_LUT[i] = stretched < 0 ? 0 : stretched > 255 ? 255 : Math.round(stretched);
+        const norm = i / 255;
+        const contrasted = norm < 0.48 ? Math.pow(norm, 1.45) * 220 : 255 - Math.pow(1 - norm, 2.2) * 200;
+        BW_LUT[i] = contrasted < 0 ? 0 : contrasted > 255 ? 255 : Math.round(contrasted);
+        const lightened = Math.pow(norm, 0.65) * 255;
+        LIGHTEN_LUT[i] = lightened < 0 ? 0 : lightened > 255 ? 255 : Math.round(lightened);
+      }
+      self.onmessage = function(e) {
+        const { id, srcBuffer, sw, sh, outW, outH, H, filter } = e.data;
+        const srcPixels = new Uint8ClampedArray(srcBuffer);
+        const dstPixels = new Uint8ClampedArray(outW * outH * 4);
+        const h0 = H[0], h1 = H[1], h2 = H[2], h3 = H[3], h4 = H[4], h5 = H[5], h6 = H[6], h7 = H[7];
+        const swM1 = sw - 1, shM1 = sh - 1;
+        for (let y = 0; y < outH; y++) {
+          let numX = h1 * y + h2;
+          let numY = h4 * y + h5;
+          let den = h7 * y + 1;
+          let outIdx = y * outW * 4;
+          for (let x = 0; x < outW; x++) {
+            const invDen = 1 / den;
+            const sx = numX * invDen;
+            const sy = numY * invDen;
+            const x0 = sx | 0;
+            const y0 = sy | 0;
+            if (sx < 0 || sy < 0 || x0 >= swM1 || y0 >= shM1) {
+              const cx = sx < 0 ? 0 : sx > swM1 ? swM1 : Math.round(sx);
+              const cy = sy < 0 ? 0 : sy > shM1 ? shM1 : Math.round(sy);
+              const sIdx = (cy * sw + cx) * 4;
+              dstPixels[outIdx] = srcPixels[sIdx];
+              dstPixels[outIdx + 1] = srcPixels[sIdx + 1];
+              dstPixels[outIdx + 2] = srcPixels[sIdx + 2];
+              dstPixels[outIdx + 3] = 255;
+            } else {
+              const fx = sx - x0, fy = sy - y0;
+              const ifx = 1 - fx, ify = 1 - fy;
+              const w00 = ifx * ify, w10 = fx * ify, w01 = ifx * fy, w11 = fx * fy;
+              const i00 = (y0 * sw + x0) * 4;
+              const i10 = i00 + 4;
+              const i01 = i00 + sw * 4;
+              const i11 = i01 + 4;
+              dstPixels[outIdx] = srcPixels[i00]*w00 + srcPixels[i10]*w10 + srcPixels[i01]*w01 + srcPixels[i11]*w11;
+              dstPixels[outIdx+1] = srcPixels[i00+1]*w00 + srcPixels[i10+1]*w10 + srcPixels[i01+1]*w01 + srcPixels[i11+1]*w11;
+              dstPixels[outIdx+2] = srcPixels[i00+2]*w00 + srcPixels[i10+2]*w10 + srcPixels[i01+2]*w01 + srcPixels[i11+2]*w11;
+              dstPixels[outIdx+3] = 255;
+            }
+            numX += h0; numY += h3; den += h6; outIdx += 4;
+          }
+        }
+        const len = dstPixels.length;
+        if (filter === 'magic') {
+          for (let i = 0; i < len; i += 4) {
+            let r = MAGIC_STRETCH_LUT[dstPixels[i]];
+            let g = MAGIC_STRETCH_LUT[dstPixels[i+1]];
+            let b = MAGIC_STRETCH_LUT[dstPixels[i+2]];
+            const avg = (r + g + b) * 0.333333;
+            r = avg + (r - avg) * 1.18;
+            g = avg + (g - avg) * 1.18;
+            b = avg + (b - avg) * 1.18;
+            dstPixels[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+            dstPixels[i+1] = g < 0 ? 0 : g > 255 ? 255 : g;
+            dstPixels[i+2] = b < 0 ? 0 : b > 255 ? 255 : b;
+          }
+        } else if (filter === 'bw') {
+          for (let i = 0; i < len; i += 4) {
+            const lum = (0.299*dstPixels[i] + 0.587*dstPixels[i+1] + 0.114*dstPixels[i+2]) | 0;
+            const v = BW_LUT[lum < 0 ? 0 : lum > 255 ? 255 : lum];
+            dstPixels[i] = v; dstPixels[i+1] = v; dstPixels[i+2] = v;
+          }
+        } else if (filter === 'lighten') {
+          for (let i = 0; i < len; i += 4) {
+            dstPixels[i] = LIGHTEN_LUT[dstPixels[i]];
+            dstPixels[i+1] = LIGHTEN_LUT[dstPixels[i+1]];
+            dstPixels[i+2] = LIGHTEN_LUT[dstPixels[i+2]];
+          }
+        }
+        self.postMessage({ id, dstBuffer: dstPixels.buffer }, [dstPixels.buffer]);
+      };
+    `;
+    const blob = new Blob([workerCode], { type: 'application/javascript' });
+    warpWorker = new Worker(URL.createObjectURL(blob));
+  } catch {
+    warpWorker = null;
+  }
+  return warpWorker;
+}
+
+function runWarpAndFilterInWorker(
+  srcPixels: Uint8ClampedArray,
+  sw: number,
+  sh: number,
+  outW: number,
+  outH: number,
+  H: number[],
+  filter: ScanFilter
+): Promise<Uint8ClampedArray> {
+  const worker = getWarpWorker();
+  if (!worker) {
+    return Promise.resolve(runWarpAndFilterSync(srcPixels, sw, sh, outW, outH, H, filter));
+  }
+
+  return new Promise((resolve) => {
+    const id = ++workerJobId;
+    const onMessage = (e: MessageEvent<{ id: number; dstBuffer: ArrayBuffer }>) => {
+      if (e.data.id !== id) return;
+      cleanup();
+      resolve(new Uint8ClampedArray(e.data.dstBuffer));
+    };
+    const onError = () => {
+      cleanup();
+      warpWorker = null;
+      // Fallback if worker fails mid-flight (allocate fresh copy unavailable, so callers only see if transferable failed)
+      resolve(new Uint8ClampedArray(outW * outH * 4));
+    };
+    const cleanup = () => {
+      worker.removeEventListener('message', onMessage);
+      worker.removeEventListener('error', onError);
+    };
+    worker.addEventListener('message', onMessage);
+    worker.addEventListener('error', onError);
+    worker.postMessage(
+      { id, srcBuffer: srcPixels.buffer, sw, sh, outW, outH, H, filter },
+      [srcPixels.buffer]
+    );
+  });
+}
+
 export async function applyPerspectiveCropAndFilter(
   imageDataUrl: string,
   quad: Quad,
   filter: ScanFilter,
-  rotationDeg = 0
+  rotationDeg = 0,
+  maxDim = 1500
 ): Promise<string> {
   const img = await loadImage(imageDataUrl);
 
-  // First draw rotated source if needed
   const rotCanvas = document.createElement('canvas');
   const normRot = ((rotationDeg % 360) + 360) % 360;
   const swapDims = normRot === 90 || normRot === 270;
@@ -246,9 +562,7 @@ export async function applyPerspectiveCropAndFilter(
   const sw = rotCanvas.width;
   const sh = rotCanvas.height;
   const srcImgData = rctx.getImageData(0, 0, sw, sh);
-  const srcPixels = srcImgData.data;
 
-  // Source quad in pixel coords
   const srcPts: [Point, Point, Point, Point] = [
     { x: quad[0].x * sw, y: quad[0].y * sh },
     { x: quad[1].x * sw, y: quad[1].y * sh },
@@ -256,7 +570,6 @@ export async function applyPerspectiveCropAndFilter(
     { x: quad[3].x * sw, y: quad[3].y * sh },
   ];
 
-  // Compute output dimensions from quad edge lengths (capped at 1800px for crispness & speed)
   const topW = Math.hypot(srcPts[1].x - srcPts[0].x, srcPts[1].y - srcPts[0].y);
   const botW = Math.hypot(srcPts[2].x - srcPts[3].x, srcPts[2].y - srcPts[3].y);
   const leftH = Math.hypot(srcPts[3].x - srcPts[0].x, srcPts[3].y - srcPts[0].y);
@@ -264,7 +577,6 @@ export async function applyPerspectiveCropAndFilter(
 
   let outW = Math.max(200, Math.round(Math.max(topW, botW)));
   let outH = Math.max(200, Math.round(Math.max(leftH, rightH)));
-  const maxDim = 1600;
   if (outW > maxDim || outH > maxDim) {
     const scale = maxDim / Math.max(outW, outH);
     outW = Math.round(outW * scale);
@@ -280,118 +592,23 @@ export async function applyPerspectiveCropAndFilter(
 
   const H = computeHomography(srcPts, dstPts);
 
+  const dstPixels = await runWarpAndFilterInWorker(
+    srcImgData.data,
+    sw,
+    sh,
+    outW,
+    outH,
+    H,
+    filter
+  );
+
   const outCanvas = document.createElement('canvas');
   outCanvas.width = outW;
   outCanvas.height = outH;
-  const octx = outCanvas.getContext('2d', { willReadFrequently: true });
+  const octx = outCanvas.getContext('2d');
   if (!octx) return imageDataUrl;
 
-  const outImgData = octx.createImageData(outW, outH);
-  const dstPixels = outImgData.data;
-
-  // Perspective warp with bilinear sampling
-  for (let y = 0; y < outH; y++) {
-    for (let x = 0; x < outW; x++) {
-      const denom = H[6] * x + H[7] * y + 1;
-      const sx = (H[0] * x + H[1] * y + H[2]) / denom;
-      const sy = (H[3] * x + H[4] * y + H[5]) / denom;
-
-      const x0 = Math.floor(sx);
-      const y0 = Math.floor(sy);
-      const outIdx = (y * outW + x) * 4;
-
-      if (x0 < 0 || y0 < 0 || x0 >= sw - 1 || y0 >= sh - 1) {
-        const cx = clamp(Math.round(sx), 0, sw - 1);
-        const cy = clamp(Math.round(sy), 0, sh - 1);
-        const sIdx = (cy * sw + cx) * 4;
-        dstPixels[outIdx] = srcPixels[sIdx];
-        dstPixels[outIdx + 1] = srcPixels[sIdx + 1];
-        dstPixels[outIdx + 2] = srcPixels[sIdx + 2];
-        dstPixels[outIdx + 3] = 255;
-        continue;
-      }
-
-      const fx = sx - x0;
-      const fy = sy - y0;
-      const w00 = (1 - fx) * (1 - fy);
-      const w10 = fx * (1 - fy);
-      const w01 = (1 - fx) * fy;
-      const w11 = fx * fy;
-
-      const i00 = (y0 * sw + x0) * 4;
-      const i10 = i00 + 4;
-      const i01 = ((y0 + 1) * sw + x0) * 4;
-      const i11 = i01 + 4;
-
-      dstPixels[outIdx] =
-        srcPixels[i00] * w00 +
-        srcPixels[i10] * w10 +
-        srcPixels[i01] * w01 +
-        srcPixels[i11] * w11;
-      dstPixels[outIdx + 1] =
-        srcPixels[i00 + 1] * w00 +
-        srcPixels[i10 + 1] * w10 +
-        srcPixels[i01 + 1] * w01 +
-        srcPixels[i11 + 1] * w11;
-      dstPixels[outIdx + 2] =
-        srcPixels[i00 + 2] * w00 +
-        srcPixels[i10 + 2] * w10 +
-        srcPixels[i01 + 2] * w01 +
-        srcPixels[i11 + 2] * w11;
-      dstPixels[outIdx + 3] = 255;
-    }
-  }
-
-  // Apply CamScanner enhancement filters
-  if (filter !== 'original') {
-    applyColorFilter(dstPixels, filter);
-  }
-
+  const outImgData = new ImageData(new Uint8ClampedArray(dstPixels.buffer as ArrayBuffer), outW, outH);
   octx.putImageData(outImgData, 0, 0);
-  return outCanvas.toDataURL('image/jpeg', 0.92);
-}
-
-function applyColorFilter(pixels: Uint8ClampedArray, filter: ScanFilter) {
-  if (filter === 'magic') {
-    // CamScanner Magic Color: brighten paper whites, boost local contrast & ink vividness
-    for (let i = 0; i < pixels.length; i += 4) {
-      let r = pixels[i];
-      let g = pixels[i + 1];
-      let b = pixels[i + 2];
-
-      // Stretch mid-highlights + gentle shadow lift
-      r = clamp(((r - 22) / 210) * 255, 0, 255);
-      g = clamp(((g - 22) / 210) * 255, 0, 255);
-      b = clamp(((b - 22) / 210) * 255, 0, 255);
-
-      // Subtle saturation boost
-      const avg = (r + g + b) / 3;
-      r = clamp(avg + (r - avg) * 1.18, 0, 255);
-      g = clamp(avg + (g - avg) * 1.18, 0, 255);
-      b = clamp(avg + (b - avg) * 1.18, 0, 255);
-
-      pixels[i] = r;
-      pixels[i + 1] = g;
-      pixels[i + 2] = b;
-    }
-  } else if (filter === 'bw') {
-    // High-contrast crisp grayscale document scan
-    for (let i = 0; i < pixels.length; i += 4) {
-      const lum = 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
-      // S-curve contrast around threshold
-      const norm = lum / 255;
-      const contrasted = norm < 0.48 ? Math.pow(norm, 1.45) * 220 : 255 - Math.pow(1 - norm, 2.2) * 200;
-      const v = clamp(contrasted, 0, 255);
-      pixels[i] = v;
-      pixels[i + 1] = v;
-      pixels[i + 2] = v;
-    }
-  } else if (filter === 'lighten') {
-    // Shadow-lift gamma correction for dim photos
-    for (let i = 0; i < pixels.length; i += 4) {
-      pixels[i] = clamp(Math.pow(pixels[i] / 255, 0.65) * 255, 0, 255);
-      pixels[i + 1] = clamp(Math.pow(pixels[i + 1] / 255, 0.65) * 255, 0, 255);
-      pixels[i + 2] = clamp(Math.pow(pixels[i + 2] / 255, 0.65) * 255, 0, 255);
-    }
-  }
+  return outCanvas.toDataURL('image/jpeg', 0.91);
 }

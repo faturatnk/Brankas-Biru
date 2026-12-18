@@ -1,5 +1,4 @@
-import React, { useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   FileImage,
   FilePlus2,
@@ -50,7 +49,7 @@ interface BrankasViewProps {
   onNotify: (msg: string) => void;
 }
 
-export const BrankasView: React.FC<BrankasViewProps> = ({
+export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
   documents,
   members,
   selectedMemberId,
@@ -64,6 +63,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<BrankasCategoryFilter>('all');
   const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
@@ -76,8 +76,26 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
     [activeDocs, selectedMemberId]
   );
 
+  const categoryCounts = useMemo(() => {
+    const counts: Record<string, number> = {
+      favorit: 0,
+      all: memberDocs.length,
+    };
+    for (const d of memberDocs) {
+      if (d.isFavorite) counts.favorit++;
+      counts[d.category] = (counts[d.category] || 0) + 1;
+    }
+    return counts;
+  }, [memberDocs]);
+
+  const ownerMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of members) map.set(m.id, m.name);
+    return map;
+  }, [members]);
+
   const filteredDocs = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return memberDocs
       .filter((d) => {
         if (selectedCategory === 'all') return true;
@@ -94,23 +112,26 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
           (d.ocrText || '').toLowerCase().includes(q)
         );
       })
-      .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [lang, memberDocs, query, selectedCategory]);
+      .sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0));
+  }, [deferredQuery, lang, memberDocs, selectedCategory]);
 
-  const categories: BrankasCategoryFilter[] = [
-    'favorit',
-    'all',
-    'identitas',
-    'keluarga',
-    'pendidikan',
-    'keuangan',
-    'kendaraan',
-    'kesehatan',
-    'properti',
-    'lainnya',
-  ];
+  const categories: BrankasCategoryFilter[] = useMemo(
+    () => [
+      'favorit',
+      'all',
+      'identitas',
+      'keluarga',
+      'pendidikan',
+      'keuangan',
+      'kendaraan',
+      'kesehatan',
+      'properti',
+      'lainnya',
+    ],
+    []
+  );
 
-  const getOwnerName = (id: string) => members.find((m) => m.id === id)?.name || 'Utama';
+  const getOwnerName = (id: string) => ownerMap.get(id) || 'Utama';
 
   const formatBytes = (b: number) => {
     if (b < 1024) return `${b} B`;
@@ -270,11 +291,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
         {categories.map((cat) => {
           const isFavorite = cat === 'favorit';
           const isAll = cat === 'all';
-          const count = isFavorite
-            ? memberDocs.filter((d) => d.isFavorite).length
-            : isAll
-            ? memberDocs.length
-            : memberDocs.filter((d) => d.category === cat).length;
+          const count = categoryCounts[cat] || 0;
           const active = selectedCategory === cat;
           const label = isFavorite
             ? lang === 'id'
@@ -348,21 +365,21 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
       ) : viewMode === 'grid' ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredDocs.map((doc) => (
-            <motion.div
+            <div
               key={doc.id}
-              layout
-              whileTap={{ scale: 0.985 }}
               onClick={() => onPreviewDoc(doc)}
               role="button"
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
-              className="softglass rounded-3xl overflow-hidden cursor-pointer hover:shadow-lg hover:shadow-sky-900/10 transition-all flex flex-col justify-between group"
+              className="softglass rounded-3xl overflow-hidden cursor-pointer hover:shadow-lg hover:shadow-sky-900/10 active:scale-[0.985] transition-all flex flex-col justify-between group [contain:layout_style_paint]"
             >
               <div className="relative h-44 bg-sky-50/90 dark:bg-slate-800/90 p-2.5 flex items-center justify-center overflow-hidden">
                 {doc.pages[0] ? (
                   <img
                     src={doc.pages[0]}
                     alt={doc.title}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl shadow-xs group-hover:scale-[1.02] transition-transform duration-300"
                   />
                 ) : (
@@ -378,10 +395,10 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                   }}
                   aria-label={lang === 'id' ? 'Tandai Favorit' : 'Toggle Favorite'}
                   title={lang === 'id' ? 'Favorit' : 'Favorite'}
-                  className={`absolute top-2.5 left-2.5 h-8 w-8 rounded-full backdrop-blur-md flex items-center justify-center shadow-sm transition-all active:scale-90 ${
+                  className={`absolute top-2.5 left-2.5 h-8 w-8 rounded-full flex items-center justify-center shadow-sm transition-all active:scale-90 ${
                     doc.isFavorite
                       ? 'bg-amber-500 text-white'
-                      : 'bg-white/85 dark:bg-slate-900/85 text-slate-400 hover:text-amber-500'
+                      : 'bg-white/95 dark:bg-slate-900/95 text-slate-400 hover:text-amber-500'
                   }`}
                 >
                   <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-white' : ''}`} />
@@ -391,7 +408,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     {doc.isPinnedWidget && (
                       <span
                         title="Disematkan di Widget"
-                        className="h-7 w-7 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md flex items-center justify-center text-sky-600 shadow-sm"
+                        className="h-7 w-7 rounded-full bg-white/95 dark:bg-slate-900/95 flex items-center justify-center text-sky-600 shadow-sm"
                       >
                         <Pin className="w-3.5 h-3.5" />
                       </span>
@@ -399,7 +416,7 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                     {doc.isEmergency && (
                       <span
                         title="Dokumen Darurat"
-                        className="h-7 w-7 rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md flex items-center justify-center text-amber-600 shadow-sm"
+                        className="h-7 w-7 rounded-full bg-white/95 dark:bg-slate-900/95 flex items-center justify-center text-amber-600 shadow-sm"
                       >
                         <ShieldAlert className="w-3.5 h-3.5" />
                       </span>
@@ -456,23 +473,24 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </div>
           ))}
         </div>
       ) : (
         <div className="space-y-2.5">
           {filteredDocs.map((doc) => (
-            <motion.div
+            <div
               key={doc.id}
-              layout
               onClick={() => onPreviewDoc(doc)}
-              className="softglass rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
+              className="softglass rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors [contain:layout_style_paint]"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <div className="h-14 w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
                   <img
                     src={doc.pages[0]}
                     alt={doc.title}
+                    loading="lazy"
+                    decoding="async"
                     className="max-h-full max-w-full object-contain rounded-lg"
                   />
                 </div>
@@ -529,10 +547,10 @@ export const BrankasView: React.FC<BrankasViewProps> = ({
                   JPG
                 </button>
               </div>
-            </motion.div>
+            </div>
           ))}
         </div>
       )}
     </div>
   );
-};
+});

@@ -147,7 +147,7 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 backdrop-blur-sm p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
       >
         <motion.div
           initial={{ y: 24, opacity: 0, scale: 0.97 }}
@@ -404,7 +404,7 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
       >
         <motion.div
           initial={{ y: 24, opacity: 0, scale: 0.98 }}

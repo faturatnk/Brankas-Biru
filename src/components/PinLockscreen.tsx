@@ -133,7 +133,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 flex w-full max-w-sm flex-col items-center my-auto"
       >
-        <div className="flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-white/15 backdrop-blur-xl border border-white/25 shadow-lg">
+        <div className="flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-white/15 border border-white/25 shadow-lg">
           <Lock className="h-5 w-5 sm:h-6 sm:w-6 text-sky-100" />
         </div>
 
@@ -190,7 +190,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
               type="button"
               whileTap={{ scale: 0.9, backgroundColor: 'rgba(255,255,255,0.34)' }}
               onClick={() => handleDigit(num)}
-              className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] flex-col items-center justify-center rounded-full bg-white/14 backdrop-blur-xl border border-white/20 text-xl sm:text-2xl font-semibold text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
+              className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] flex-col items-center justify-center rounded-full bg-white/14 border border-white/20 text-xl sm:text-2xl font-semibold text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
             >
               {num}
             </motion.button>
@@ -203,7 +203,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
               whileTap={{ scale: 0.9 }}
               onClick={onBiometricUnlock}
               title={lang === 'id' ? 'Buka dengan Biometrik' : 'Biometric Unlock'}
-              className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] flex-col items-center justify-center rounded-full bg-sky-400/20 backdrop-blur-xl border border-sky-300/35 text-sky-100 hover:bg-sky-400/30 transition-colors"
+              className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] flex-col items-center justify-center rounded-full bg-sky-400/20 border border-sky-300/35 text-sky-100 hover:bg-sky-400/30 transition-colors"
             >
               <Fingerprint className="h-6 w-6 sm:h-7 sm:w-7" />
             </motion.button>
@@ -216,7 +216,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             type="button"
             whileTap={{ scale: 0.9, backgroundColor: 'rgba(255,255,255,0.34)' }}
             onClick={() => handleDigit('0')}
-            className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] items-center justify-center rounded-full bg-white/14 backdrop-blur-xl border border-white/20 text-xl sm:text-2xl font-semibold text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
+            className="flex h-[56px] w-[56px] sm:h-[70px] sm:w-[70px] items-center justify-center rounded-full bg-white/14 border border-white/20 text-xl sm:text-2xl font-semibold text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
           >
             0
           </motion.button>
@@ -253,7 +253,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             <button
               type="button"
               onClick={() => setShowEmergency(true)}
-              className="flex items-center gap-1.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/20 backdrop-blur-md px-3 sm:px-3.5 py-2 min-h-[40px] sm:min-h-[42px] text-xs font-semibold text-sky-100 transition-colors"
+              className="flex items-center gap-1.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/20 px-3 sm:px-3.5 py-2 min-h-[40px] sm:min-h-[42px] text-xs font-semibold text-sky-100 transition-colors"
             >
               <ShieldAlert className="h-4 w-4 text-sky-300 shrink-0" />
               <span>{lang === 'id' ? 'Dokumen Darurat' : 'Emergency Docs'}</span>
@@ -270,7 +270,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowResetModal(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-3 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-4"
           >
             <motion.form
               initial={{ y: 24, opacity: 0, scale: 0.98 }}
@@ -365,7 +365,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowEmergency(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 backdrop-blur-md p-3 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-4"
           >
             <motion.div
               initial={{ y: 24, opacity: 0, scale: 0.98 }}

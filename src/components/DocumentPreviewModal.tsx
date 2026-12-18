@@ -107,7 +107,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 backdrop-blur-md p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4"
         onClick={onClose}
       >
         <motion.div

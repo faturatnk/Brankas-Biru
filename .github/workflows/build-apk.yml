@@ -88,15 +88,55 @@ jobs:
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
 
-            // 2. Auto-bump versionCode & versionName on every GitHub push
+            // 2. Auto-bump versionCode & versionName + lock consistent debug signing keystore
+            // Locking debug keystore avoids Android signature conflicts so updates install directly without uninstalling
+            if (fs.existsSync(".github/signing/brankasbiru-debug.p12")) {
+              fs.copyFileSync(".github/signing/brankasbiru-debug.p12", "android/app/debug-signing.p12");
+              const homeAndroid = require("os").homedir() + "/.android";
+              fs.mkdirSync(homeAndroid, { recursive: true });
+              fs.copyFileSync(".github/signing/brankasbiru-debug.p12", homeAndroid + "/debug.keystore");
+            }
+
             const gradlePath = "android/app/build.gradle";
             if (fs.existsSync(gradlePath)) {
               const runNum = process.env.GITHUB_RUN_NUMBER || "1";
               let gradle = fs.readFileSync(gradlePath, "utf8");
               gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${runNum}`);
               gradle = gradle.replace(/versionName\s+"[^"]+"/, `versionName "1.0.${runNum}"`);
+              if (fs.existsSync("android/app/debug-signing.p12") && !gradle.includes("debug-signing.p12")) {
+                const signingBlock = [
+                  "    signingConfigs {",
+                  "        debug {",
+                  "            storeFile file(\"debug-signing.p12\")",
+                  "            storePassword \"android\"",
+                  "            keyAlias \"androiddebugkey\"",
+                  "            keyPassword \"android\"",
+                  "            storeType \"PKCS12\"",
+                  "        }",
+                  "    }",
+                  "    buildTypes {",
+                  "        debug {",
+                  "            signingConfig signingConfigs.debug",
+                  "        }"
+                ].join("\n");
+                gradle = gradle.replace(/    buildTypes\s*\{/, signingBlock);
+              }
               fs.writeFileSync(gradlePath, gradle, "utf8");
             }
+
+            // Ensure FileProvider allows cacheDir APK updates cleanly
+            const filePathsXml = [
+              "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
+              "<paths xmlns:android=\"http://schemas.android.com/apk/res/android\">",
+              "    <external-path name=\"my_images\" path=\".\" />",
+              "    <cache-path name=\"my_cache_images\" path=\".\" />",
+              "    <external-cache-path name=\"my_ext_cache\" path=\".\" />",
+              "    <files-path name=\"my_files\" path=\".\" />",
+              "</paths>",
+              ""
+            ].join("\n");
+            fs.mkdirSync("android/app/src/main/res/xml", { recursive: true });
+            fs.writeFileSync("android/app/src/main/res/xml/file_paths.xml", filePathsXml, "utf8");
 
             // 3. Adaptive icon background color (#0A58CA)
             const bgXml = [
@@ -117,6 +157,8 @@ jobs:
               "package com.brankasbiru.app;",
               "",
               "import android.content.Intent;",
+              "import android.content.pm.ApplicationInfo;",
+              "import android.content.pm.PackageInfo;",
               "import android.net.Uri;",
               "import android.os.Build;",
               "import android.provider.Settings;",
@@ -135,6 +177,22 @@ jobs:
               "",
               "@CapacitorPlugin(name = \"ApkInstaller\")",
               "public class ApkInstallerPlugin extends Plugin {",
+              "",
+              "    @PluginMethod",
+              "    public void getInstalledApkInfo(PluginCall call) {",
+              "        try {",
+              "            PackageInfo pkg = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0);",
+              "            long versionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? pkg.getLongVersionCode() : pkg.versionCode;",
+              "            boolean isDebuggable = (getContext().getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0;",
+              "            JSObject res = new JSObject();",
+              "            res.put(\"versionCode\", versionCode);",
+              "            res.put(\"versionName\", pkg.versionName != null ? pkg.versionName : \"\");",
+              "            res.put(\"isDebuggable\", isDebuggable);",
+              "            call.resolve(res);",
+              "        } catch (Exception e) {",
+              "            call.reject(\"Gagal membaca info aplikasi terpasang.\");",
+              "        }",
+              "    }",
               "",
               "    @PluginMethod",
               "    public void canRequestPackageInstalls(PluginCall call) {",
@@ -170,7 +228,18 @@ jobs:
               "",
               "        new Thread(() -> {",
               "            HttpURLConnection conn = null;",
+              "            File tempFile = new File(getContext().getCacheDir(), fileName + \".part\");",
+              "            File outFile = new File(getContext().getCacheDir(), fileName);",
               "            try {",
+              "                File[] cachedFiles = getContext().getCacheDir().listFiles();",
+              "                if (cachedFiles != null) {",
+              "                    for (File f : cachedFiles) {",
+              "                        if (f.getName().endsWith(\".apk\") || f.getName().endsWith(\".apk.part\")) {",
+              "                            f.delete();",
+              "                        }",
+              "                    }",
+              "                }",
+              "",
               "                String currentUrl = urlStr;",
               "                int redirects = 0;",
               "                while (redirects < 6) {",
@@ -205,9 +274,8 @@ jobs:
               "                }",
               "",
               "                long totalBytes = conn.getContentLengthLong();",
-              "                File outFile = new File(getContext().getCacheDir(), fileName);",
               "                try (InputStream in = new BufferedInputStream(conn.getInputStream());",
-              "                     FileOutputStream out = new FileOutputStream(outFile)) {",
+              "                     FileOutputStream out = new FileOutputStream(tempFile)) {",
               "                    byte[] buf = new byte[16384];",
               "                    long received = 0;",
               "                    long lastEmit = 0;",
@@ -225,8 +293,16 @@ jobs:
               "                    emitProgress(received, totalBytes > 0 ? totalBytes : received);",
               "                }",
               "",
+              "                if (outFile.exists()) {",
+              "                    outFile.delete();",
+              "                }",
+              "                if (!tempFile.renameTo(outFile)) {",
+              "                    throw new Exception(\"Gagal menyiapkan berkas APK pembaruan.\");",
+              "                }",
+              "",
               "                launchInstaller(outFile, fileName, call);",
               "            } catch (Exception e) {",
+              "                if (tempFile.exists()) tempFile.delete();",
               "                call.reject(e.getMessage() != null ? e.getMessage() : \"Gagal mengunduh pembaruan.\");",
               "            } finally {",
               "                if (conn != null) conn.disconnect();",
@@ -283,19 +359,90 @@ jobs:
             ].join("\n");
             fs.writeFileSync(`${javaDir}/ApkInstallerPlugin.java`, pluginJava, "utf8");
 
+            const systemBarsPluginJava = [
+              "package com.brankasbiru.app;",
+              "",
+              "import android.graphics.Color;",
+              "import android.os.Build;",
+              "import android.view.Window;",
+              "import androidx.core.view.WindowCompat;",
+              "import androidx.core.view.WindowInsetsControllerCompat;",
+              "import com.getcapacitor.Plugin;",
+              "import com.getcapacitor.PluginCall;",
+              "import com.getcapacitor.PluginMethod;",
+              "import com.getcapacitor.annotation.CapacitorPlugin;",
+              "",
+              "@CapacitorPlugin(name = \"SystemBars\")",
+              "public class SystemBarsPlugin extends Plugin {",
+              "",
+              "    @PluginMethod",
+              "    public void sync(PluginCall call) {",
+              "        String hexColor = call.getString(\"statusBarColor\", \"#F2F6FC\");",
+              "        boolean isLightStatusBar = call.getBoolean(\"isLightStatusBar\", true);",
+              "        boolean isLightNavBar = call.getBoolean(\"isLightNavBar\", true);",
+              "        if (getActivity() == null) {",
+              "            call.resolve();",
+              "            return;",
+              "        }",
+              "        getActivity().runOnUiThread(() -> {",
+              "            try {",
+              "                Window window = getActivity().getWindow();",
+              "                WindowCompat.setDecorFitsSystemWindows(window, false);",
+              "                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {",
+              "                    window.setNavigationBarContrastEnforced(false);",
+              "                    window.setStatusBarContrastEnforced(false);",
+              "                }",
+              "                window.setStatusBarColor(Color.parseColor(hexColor));",
+              "                window.setNavigationBarColor(Color.TRANSPARENT);",
+              "                WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());",
+              "                if (controller != null) {",
+              "                    controller.setAppearanceLightStatusBars(isLightStatusBar);",
+              "                    controller.setAppearanceLightNavigationBars(isLightNavBar);",
+              "                }",
+              "            } catch (Exception ignored) {",
+              "            }",
+              "            call.resolve();",
+              "        });",
+              "    }",
+              "}",
+              ""
+            ].join("\n");
+            fs.writeFileSync(`${javaDir}/SystemBarsPlugin.java`, systemBarsPluginJava, "utf8");
+
             const mainActivityJava = [
               "package com.brankasbiru.app;",
               "",
+              "import android.content.res.Configuration;",
+              "import android.graphics.Color;",
+              "import android.os.Build;",
               "import android.os.Bundle;",
+              "import android.view.Window;",
               "import androidx.activity.EdgeToEdge;",
+              "import androidx.core.view.WindowCompat;",
+              "import androidx.core.view.WindowInsetsControllerCompat;",
               "import com.getcapacitor.BridgeActivity;",
               "",
               "public class MainActivity extends BridgeActivity {",
               "    @Override",
               "    protected void onCreate(Bundle savedInstanceState) {",
               "        registerPlugin(ApkInstallerPlugin.class);",
+              "        registerPlugin(SystemBarsPlugin.class);",
               "        super.onCreate(savedInstanceState);",
               "        EdgeToEdge.enable(this);",
+              "        Window window = getWindow();",
+              "        WindowCompat.setDecorFitsSystemWindows(window, false);",
+              "        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {",
+              "            window.setNavigationBarContrastEnforced(false);",
+              "            window.setStatusBarContrastEnforced(false);",
+              "        }",
+              "        boolean night = (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;",
+              "        window.setStatusBarColor(Color.parseColor(night ? \"#070D19\" : \"#F2F6FC\"));",
+              "        window.setNavigationBarColor(Color.TRANSPARENT);",
+              "        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(window, window.getDecorView());",
+              "        if (controller != null) {",
+              "            controller.setAppearanceLightStatusBars(!night);",
+              "            controller.setAppearanceLightNavigationBars(!night);",
+              "        }",
               "    }",
               "}",
               ""

@@ -153,7 +153,7 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
   return (
     <ModalPortal>
       <AnimatePresence>
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 backdrop-blur-sm p-3 sm:p-4">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4">
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}

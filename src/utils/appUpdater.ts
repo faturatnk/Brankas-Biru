@@ -20,6 +20,11 @@ interface ApkInstallerNativePlugin {
     installLaunched: boolean;
     needsInstallPermission: boolean;
   }>;
+  getInstalledApkInfo(): Promise<{
+    versionCode: number;
+    versionName: string;
+    isDebuggable: boolean;
+  }>;
   canRequestPackageInstalls(): Promise<{ allowed: boolean }>;
   addListener(
     eventName: 'downloadProgress',
@@ -164,11 +169,19 @@ export function extractBuildNumberFromText(text: string): number {
   return 0;
 }
 
-function isRemoteVersionNewer(remoteVersion: string, remoteBuildNumber: number): boolean {
-  if (remoteBuildNumber > 0 && CURRENT_BUILD_NUMBER > 0) {
-    return remoteBuildNumber > CURRENT_BUILD_NUMBER;
+function isRemoteVersionNewer(
+  remoteVersion: string,
+  remoteBuildNumber: number,
+  currentBuildOverride?: number
+): boolean {
+  const effectiveCurrentBuild =
+    currentBuildOverride && currentBuildOverride > 0
+      ? currentBuildOverride
+      : CURRENT_BUILD_NUMBER;
+  if (remoteBuildNumber > 0 && effectiveCurrentBuild > 0) {
+    return remoteBuildNumber > effectiveCurrentBuild;
   }
-  if (remoteBuildNumber > 0 && CURRENT_BUILD_NUMBER === 0) {
+  if (remoteBuildNumber > 0 && effectiveCurrentBuild === 0) {
     return true;
   }
   const rParts = parseVersionNumbers(remoteVersion);
@@ -255,11 +268,27 @@ export async function checkForAppUpdate(opts?: {
       return { update: null, error: `Gagal memeriksa update (HTTP ${res.status})` };
     }
 
+    let installedInfo: { versionCode: number; versionName: string; isDebuggable: boolean } | null =
+      null;
+    if (isNativeAndroidApk()) {
+      try {
+        installedInfo = await ApkInstaller.getInstalledApkInfo();
+      } catch {
+        // Older APK builds before getInstalledApkInfo was added
+      }
+    }
+
     const data = (await res.json()) as GitHubReleaseResponse;
     const assets = data.assets || [];
     const apkAsset =
-      assets.find((a) => /release\.apk$/i.test(a.name)) ||
-      assets.find((a) => /\.apk$/i.test(a.name));
+      installedInfo?.isDebuggable === true
+        ? assets.find((a) => /debug\.apk$/i.test(a.name)) ||
+          assets.find((a) => /\.apk$/i.test(a.name))
+        : installedInfo?.isDebuggable === false
+        ? assets.find((a) => /release\.apk$/i.test(a.name)) ||
+          assets.find((a) => /\.apk$/i.test(a.name))
+        : assets.find((a) => /release\.apk$/i.test(a.name)) ||
+          assets.find((a) => /\.apk$/i.test(a.name));
 
     const versionFromTitle = data.name || data.tag_name || '';
     const buildNum = extractBuildNumberFromText(`${versionFromTitle} ${data.body || ''}`);
@@ -270,7 +299,7 @@ export async function checkForAppUpdate(opts?: {
       ? `1.0.${buildNum}`
       : data.tag_name || 'Terbaru';
 
-    const newer = isRemoteVersionNewer(latestVersion, buildNum);
+    const newer = isRemoteVersionNewer(latestVersion, buildNum, installedInfo?.versionCode);
     if (!newer) {
       return { update: null };
     }

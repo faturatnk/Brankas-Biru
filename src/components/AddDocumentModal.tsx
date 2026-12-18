@@ -13,6 +13,12 @@ import { importPDFFileToImages } from '../utils/pdfImporter';
 import { CamScannerModal } from './CamScannerModal';
 import { ModalPortal } from './ModalPortal';
 
+interface ScanCompletionPayload {
+  pages: string[];
+  ocrResult?: OCRReadResult;
+  suggestedFilename?: string;
+}
+
 interface AddDocumentModalProps {
   members: FamilyMember[];
   askScanType: boolean;
@@ -20,6 +26,8 @@ interface AddDocumentModalProps {
   lang: AppLanguage;
   initialFiles?: File[] | null;
   onConsumeInitialFiles?: () => void;
+  initialScanResult?: ScanCompletionPayload | null;
+  onConsumeInitialScanResult?: () => void;
   onClose: () => void;
   onSaveDocument: (doc: VaultDocument) => Promise<void>;
 }
@@ -31,6 +39,8 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
   lang,
   initialFiles,
   onConsumeInitialFiles,
+  initialScanResult,
+  onConsumeInitialScanResult,
   onClose,
   onSaveDocument,
 }) => {
@@ -61,6 +71,20 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
     if (ocr.suggestedNumber) setDocNumber((prev) => (prev.trim() ? prev : ocr.suggestedNumber!));
     if (ocr.suggestedExpiry) setExpiryDate((prev) => prev || ocr.suggestedExpiry!);
   }, []);
+
+  useEffect(() => {
+    if (!initialScanResult) return;
+    if (initialScanResult.pages.length > 0) {
+      setPages(initialScanResult.pages);
+    }
+    if (initialScanResult.suggestedFilename) {
+      setTitle((prev) => (prev.trim() ? prev : initialScanResult.suggestedFilename!));
+    }
+    if (initialScanResult.ocrResult) {
+      applyOCRMetadata(initialScanResult.ocrResult);
+    }
+    onConsumeInitialScanResult?.();
+  }, [applyOCRMetadata, initialScanResult, onConsumeInitialScanResult]);
 
   const handleFileManagerFiles = useCallback(
     async (files: FileList | File[] | null) => {
@@ -208,7 +232,7 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
         onClick={onClose}
       >
         <motion.div

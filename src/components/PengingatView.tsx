@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, CalendarClock, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
 import { AppLanguage, CustomReminder, VaultDocument } from '../types/vault';
@@ -13,7 +13,7 @@ interface PengingatViewProps {
   onPreviewDoc: (doc: VaultDocument) => void;
 }
 
-export const PengingatView: React.FC<PengingatViewProps> = ({
+export const PengingatView: React.FC<PengingatViewProps> = React.memo(({
   documents,
   reminders,
   lang,
@@ -31,16 +31,16 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
     }
   }, [openAddTrigger]);
 
-  const now = new Date();
-  const docExpiries = documents
-    .filter((d) => !d.deletedAt && d.expiryDate)
-    .map((d) => {
-      const diffDays = Math.ceil(
-        (new Date(d.expiryDate!).getTime() - now.getTime()) / 86400_000
-      );
-      return { doc: d, diffDays };
-    })
-    .sort((a, b) => a.diffDays - b.diffDays);
+  const docExpiries = useMemo(() => {
+    const nowMs = Date.now();
+    return documents
+      .filter((d) => !d.deletedAt && d.expiryDate)
+      .map((d) => {
+        const diffDays = Math.ceil((new Date(d.expiryDate!).getTime() - nowMs) / 86400_000);
+        return { doc: d, diffDays };
+      })
+      .sort((a, b) => a.diffDays - b.diffDays);
+  }, [documents]);
 
   const handleAddReminder = (e: React.FormEvent) => {
     e.preventDefault();
@@ -221,7 +221,7 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAddModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 backdrop-blur-md p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
             >
               <motion.form
                 initial={{ scale: 0.95, opacity: 0 }}
@@ -291,4 +291,4 @@ export const PengingatView: React.FC<PengingatViewProps> = ({
       </ModalPortal>
     </div>
   );
-};
+});
