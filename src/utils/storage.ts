@@ -203,6 +203,21 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
       existing.onboardingCompleted = !isUncustomizedDefault;
       dirty = true;
     }
+    if (
+      !existing.onboardingCompleted &&
+      existing.isDefaultPin &&
+      existing.profile.nickname === 'Fatur' &&
+      !existing.settings.tourCompleted
+    ) {
+      if (existing.settings.theme === 'auto') {
+        existing.settings.theme = 'light';
+        dirty = true;
+      }
+      if (existing.settings.language === 'id') {
+        existing.settings.language = 'system';
+        dirty = true;
+      }
+    }
     if (dirty) {
       await saveVaultMeta(existing);
     }

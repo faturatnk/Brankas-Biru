@@ -72,9 +72,12 @@ import { OCRReadResult } from './utils/ocrReader';
 import { PdfToolId } from './utils/pdfStudio';
 import {
   ActiveTab,
+  AppLanguage,
   CustomReminder,
   DocumentPackage,
   FamilyMember,
+  resolveAppLanguage,
+  resolveSystemLanguage,
   UserProfile,
   VaultDocument,
   VaultSettings,
@@ -276,9 +279,9 @@ export default function App() {
       });
   }, []);
 
-  // Auto Dark Mode
+  // Theme mode (default: Light)
   useEffect(() => {
-    const theme = meta?.settings.theme || 'auto';
+    const theme = meta?.settings.theme || 'light';
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
     const applyTheme = () => {
@@ -290,6 +293,14 @@ export default function App() {
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
   }, [meta?.settings.theme]);
+
+  const [systemLang, setSystemLang] = useState<AppLanguage>(() => resolveSystemLanguage());
+
+  useEffect(() => {
+    const onLangChange = () => setSystemLang(resolveSystemLanguage());
+    window.addEventListener('languagechange', onLangChange);
+    return () => window.removeEventListener('languagechange', onLangChange);
+  }, []);
 
   // Auto-check for GitHub APK / PWA updates when unlocked and onboarding is done
   useEffect(() => {
@@ -341,7 +352,7 @@ export default function App() {
     setDocuments(res.documents);
     setIsLocked(false);
     notify(
-      res.meta.settings.language === 'id'
+      resolveAppLanguage(res.meta.settings.language) === 'id'
         ? `Selamat datang, ${res.meta.profile.nickname}!`
         : `Welcome, ${res.meta.profile.nickname}!`
     );
@@ -381,7 +392,12 @@ export default function App() {
     return true;
   };
 
-  const lang = meta?.settings.language || 'id';
+  const lang: AppLanguage = useMemo(() => {
+    const pref = meta?.settings.language;
+    if (pref === 'en') return 'en';
+    if (pref === 'id') return 'id';
+    return systemLang;
+  }, [meta?.settings.language, systemLang]);
   const vaultKeyRef = useRef(vaultKey);
   vaultKeyRef.current = vaultKey;
   const metaRef = useRef(meta);

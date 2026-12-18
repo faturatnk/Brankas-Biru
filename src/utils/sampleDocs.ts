@@ -409,8 +409,8 @@ export function createInitialSeedData(): {
   };
 
   const settings: VaultSettings = {
-    theme: 'auto',
-    language: 'id',
+    theme: 'light',
+    language: 'system',
     pinEnabled: true,
     biometricEnabled: true,
     autoLockMinutes: 5,

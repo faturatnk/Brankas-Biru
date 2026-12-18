@@ -24,6 +24,9 @@ import {
 import {
   AppLanguage,
   FamilyMember,
+  LanguagePreference,
+  resolveAppLanguage,
+  resolveSystemLanguage,
   ThemeMode,
   UserProfile,
   VaultDocument,
@@ -88,6 +91,7 @@ type SettingsModal =
   | 'backup'
   | 'trash'
   | 'theme'
+  | 'language'
   | 'widgets'
   | 'about';
 
@@ -178,7 +182,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckInfo, setUpdateCheckInfo] = useState<string | null>(null);
 
-  const lang = settings.language;
+  const languagePref: LanguagePreference = settings.language || 'system';
+  const lang: AppLanguage = resolveAppLanguage(languagePref);
   const activeVaultDocs = useMemo(
     () =>
       documents
@@ -300,9 +305,19 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   };
 
   const themeLabels: Record<ThemeMode, string> = {
-    auto: lang === 'id' ? 'Otomatis' : 'Auto',
     light: lang === 'id' ? 'Terang' : 'Light',
     dark: lang === 'id' ? 'Gelap' : 'Dark',
+    auto: lang === 'id' ? 'Ikuti Sistem' : 'Follow System',
+  };
+
+  const detectedSystemLang = resolveSystemLanguage() === 'id' ? 'Indonesia' : 'English';
+  const languageLabels: Record<LanguagePreference, string> = {
+    system:
+      lang === 'id'
+        ? `Ikuti Sistem (${detectedSystemLang})`
+        : `Follow System (${detectedSystemLang})`,
+    id: 'Indonesia',
+    en: 'English',
   };
 
   return (
@@ -563,12 +578,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
 
           <button
             type="button"
-            onClick={() =>
-              onUpdateSettings({
-                ...settings,
-                language: (lang === 'id' ? 'en' : 'id') as AppLanguage,
-              })
-            }
+            onClick={() => setModal('language')}
             className="w-full p-4 flex items-center justify-between gap-3 hover:bg-white/50 dark:hover:bg-slate-800/40 text-left"
           >
             <div className="flex items-center gap-3.5 min-w-0 flex-1">
@@ -580,13 +590,11 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                   {lang === 'id' ? 'Bahasa' : 'Language'}
                 </div>
                 <div className="text-xs text-slate-500 dark:text-slate-400">
-                  {lang === 'id' ? 'Indonesia' : 'English'}
+                  {languageLabels[languagePref]}
                 </div>
               </div>
             </div>
-            <span className="text-xs font-semibold text-sky-600 dark:text-sky-400 shrink-0">
-              {lang === 'id' ? 'Ubah' : 'Switch'}
-            </span>
+            <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
           </button>
         </div>
       </section>
@@ -765,7 +773,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                       {modal === 'security' && 'Keamanan & Kunci PIN'}
                       {modal === 'backup' && 'Backup & Pulihkan'}
                       {modal === 'trash' && 'Sampah (30 Hari)'}
-                      {modal === 'theme' && 'Pilih Tema'}
+                      {modal === 'theme' && (lang === 'id' ? 'Pilih Tema' : 'Choose Theme')}
+                      {modal === 'language' && (lang === 'id' ? 'Pilih Bahasa' : 'Choose Language')}
                       {modal === 'widgets' && 'Atur Widget Beranda'}
                       {modal === 'about' && 'Tentang BrankasBiru'}
                     </h2>
@@ -1596,7 +1605,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
 
               {modal === 'theme' && (
                 <div className="space-y-2">
-                  {(['auto', 'light', 'dark'] as ThemeMode[]).map((t) => (
+                  {(['light', 'dark', 'auto'] as ThemeMode[]).map((t) => (
                     <button
                       key={t}
                       type="button"
@@ -1612,6 +1621,29 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                     >
                       <span>{themeLabels[t]}</span>
                       {settings.theme === t && <span>✓</span>}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {modal === 'language' && (
+                <div className="space-y-2">
+                  {(['system', 'id', 'en'] as LanguagePreference[]).map((opt) => (
+                    <button
+                      key={opt}
+                      type="button"
+                      onClick={() => {
+                        onUpdateSettings({ ...settings, language: opt });
+                        closeModal();
+                      }}
+                      className={`w-full min-h-[48px] px-4 rounded-2xl text-sm font-semibold flex items-center justify-between ${
+                        languagePref === opt
+                          ? 'bg-sky-600 text-white'
+                          : 'bg-white/70 dark:bg-slate-800/70'
+                      }`}
+                    >
+                      <span>{languageLabels[opt]}</span>
+                      {languagePref === opt && <span>✓</span>}
                     </button>
                   ))}
                 </div>

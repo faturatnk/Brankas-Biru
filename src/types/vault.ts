@@ -75,11 +75,33 @@ export interface UserProfile {
 }
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
-export type AppLanguage = 'id' | 'en';
+export type ResolvedLanguage = 'id' | 'en';
+export type LanguagePreference = 'system' | 'id' | 'en';
+export type AppLanguage = ResolvedLanguage;
+
+export function resolveSystemLanguage(): ResolvedLanguage {
+  if (typeof navigator === 'undefined') return 'id';
+  const candidates = [
+    ...(Array.isArray(navigator.languages) ? navigator.languages : []),
+    navigator.language,
+  ].filter(Boolean);
+  for (const code of candidates) {
+    const norm = code.toLowerCase();
+    if (norm.startsWith('id') || norm.startsWith('in')) return 'id';
+    if (norm.startsWith('en')) return 'en';
+  }
+  return 'id';
+}
+
+export function resolveAppLanguage(pref?: LanguagePreference | string | null): ResolvedLanguage {
+  if (pref === 'en') return 'en';
+  if (pref === 'id') return 'id';
+  return resolveSystemLanguage();
+}
 
 export interface VaultSettings {
   theme: ThemeMode;
-  language: AppLanguage;
+  language: LanguagePreference;
   pinEnabled: boolean;
   biometricEnabled: boolean;
   autoLockMinutes: number;
