@@ -755,7 +755,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
               className="fixed inset-0 z-[70] h-[100dvh] w-full bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 flex flex-col overflow-hidden"
             >
               {/* Fullscreen Top Navigation Bar */}
-              <div className="pt-safe px-4 sm:px-6 py-3.5 border-b border-slate-200/70 dark:border-slate-800 bg-[#F2F6FC] dark:bg-[#070D19] shrink-0">
+              <div className="pt-[calc(var(--safe-top)+0.875rem)] pb-3.5 px-4 sm:px-6 border-b border-slate-200/70 dark:border-slate-800 bg-[#F2F6FC] dark:bg-[#070D19] shrink-0">
                 <div className="max-w-2xl mx-auto flex items-center gap-3">
                   <button
                     type="button"
@@ -787,7 +787,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
 
               {/* Fullscreen Scrollable Body */}
               <div className="flex-1 min-h-0 overflow-y-auto">
-                <div className="max-w-2xl mx-auto w-full p-4 sm:p-6 pb-12 space-y-5">
+                <div className="max-w-2xl mx-auto w-full p-4 sm:p-6 pb-[calc(var(--safe-bottom)+3rem)] space-y-5">
 
               {modal === 'nickname' && (
                 <div className="softglass rounded-3xl p-5 space-y-4">

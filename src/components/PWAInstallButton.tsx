@@ -41,8 +41,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ compact = fa
 
         {showIOSGuide && (
           <ModalPortal>
-            <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 p-3 sm:p-4">
-              <div className="w-full max-w-sm max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 sm:p-6 overflow-y-auto">
+            <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4">
+              <div className="w-full max-w-sm max-h-full rounded-3xl softglass-elevated p-5 sm:p-6 overflow-y-auto">
                 <div className="flex items-center justify-between">
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                     {lang === 'id' ? 'Pasang di iPhone / iPad' : 'Install on iPhone / iPad'}

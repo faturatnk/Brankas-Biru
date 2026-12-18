@@ -151,31 +151,34 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
     }
   };
 
+  const versionText =
+    update.latestVersion === CURRENT_APP_VERSION && update.buildNumber > 0
+      ? `v${CURRENT_APP_VERSION} (Build #${CURRENT_BUILD_NUMBER || 1} → #${update.buildNumber})`
+      : `v${CURRENT_APP_VERSION} → v${update.latestVersion}`;
+
   return (
     <ModalPortal>
       <AnimatePresence>
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4">
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 16 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 sm:p-6 overflow-y-auto shadow-2xl space-y-4"
+            className="w-full max-w-sm max-h-full rounded-3xl softglass-elevated p-5 overflow-y-auto shadow-2xl space-y-4"
           >
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3">
+            {/* Header — Version Only */}
+            <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="h-11 w-11 rounded-2xl bg-sky-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-sky-600/25">
                   <Sparkles className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-tight">
-                    {lang === 'id' ? 'Pembaruan Aplikasi Tersedia' : 'App Update Available'}
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white leading-tight">
+                    {lang === 'id' ? 'Pembaruan Tersedia' : 'Update Available'}
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
-                    {update.latestVersion === CURRENT_APP_VERSION && update.buildNumber > 0
-                      ? `v${CURRENT_APP_VERSION} (Build #${CURRENT_BUILD_NUMBER || 1} → #${update.buildNumber})`
-                      : `v${CURRENT_APP_VERSION} → v${update.latestVersion}`}
+                  <p className="text-xs font-semibold text-sky-700 dark:text-sky-300 tabular-nums mt-0.5">
+                    {versionText}
                     {update.apkSizeBytes ? ` · ${formatBytes(update.apkSizeBytes)}` : ''}
                   </p>
                 </div>
@@ -185,38 +188,28 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                 <button
                   type="button"
                   onClick={handleDismiss}
-                  aria-label="Tutup"
-                  className="min-h-[40px] min-w-[40px] rounded-full flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-500 shrink-0"
+                  aria-label={lang === 'id' ? 'Tutup' : 'Close'}
+                  className="min-h-[38px] min-w-[38px] rounded-full flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-500 shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
               )}
             </div>
 
-            {/* Release Notes */}
-            <div className="rounded-2xl bg-white/75 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-700/70 p-3.5 space-y-1.5">
-              <div className="text-xs font-bold text-slate-800 dark:text-slate-100">
-                {update.releaseTitle}
-              </div>
-              <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line leading-relaxed max-h-32 overflow-y-auto">
-                {update.releaseNotes}
-              </p>
-            </div>
-
-            {/* Download / Install Progress inside the app */}
+            {/* Download / Install Progress */}
             {(stage === 'downloading' || stage === 'installing') && (
-              <div className="rounded-2xl bg-sky-500/10 border border-sky-300/60 dark:border-sky-800 p-3.5 space-y-2">
+              <div className="rounded-2xl bg-sky-500/10 border border-sky-300/60 dark:border-sky-800 p-3 space-y-2">
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-sky-800 dark:text-sky-200 tabular-nums">
                   <span className="flex items-center gap-1.5 min-w-0 flex-1">
                     <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
                     <span className="leading-snug">
                       {stage === 'installing'
                         ? lang === 'id'
-                          ? 'Membuka pemasang pembaruan...'
-                          : 'Launching installer...'
+                          ? 'Memasang...'
+                          : 'Installing...'
                         : lang === 'id'
-                        ? 'Mengunduh pembaruan di aplikasi...'
-                        : 'Downloading update in app...'}
+                        ? 'Mengunduh...'
+                        : 'Downloading...'}
                     </span>
                   </span>
                   <span className="shrink-0">{progress.progress}%</span>
@@ -227,38 +220,26 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                     style={{ width: `${Math.max(4, progress.progress)}%` }}
                   />
                 </div>
-                {progress.totalBytes > 0 && (
-                  <div className="text-[11px] text-sky-700/85 dark:text-sky-300/85 tabular-nums text-right">
-                    {formatBytes(progress.receivedBytes)} / {formatBytes(progress.totalBytes)}
-                  </div>
-                )}
               </div>
             )}
 
             {/* Android Permission Step */}
             {stage === 'needs_permission' && (
-              <div className="rounded-2xl bg-amber-500/12 border border-amber-300/60 dark:border-amber-800 p-3.5 space-y-2 text-xs text-amber-900 dark:text-amber-200">
-                <div className="font-bold flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 shrink-0" />
-                  <span>Izin Pemasangan Diperlukan</span>
-                </div>
-                <p className="leading-relaxed">
-                  File pembaruan sudah selesai diunduh di dalam aplikasi. Aktifkan sakelar{' '}
-                  <strong>Izinkan dari sumber ini</strong> pada pengaturan Android yang terbuka, lalu kembali ke layar ini untuk langsung memasang.
-                </p>
+              <div className="rounded-2xl bg-amber-500/12 border border-amber-300/60 dark:border-amber-800 p-3 flex items-center gap-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  {lang === 'id'
+                    ? 'Aktifkan izin pemasangan lalu ketuk Pasang.'
+                    : 'Allow install permission, then tap Install.'}
+                </span>
               </div>
             )}
 
             {/* Browser Download Done */}
             {stage === 'done_browser' && (
-              <div className="rounded-2xl bg-emerald-500/12 border border-emerald-300/60 dark:border-emerald-800 p-3.5 space-y-1 text-xs text-emerald-900 dark:text-emerald-200">
-                <div className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  <span>Berkas Pembaruan Siap Dipasang</span>
-                </div>
-                <p className="leading-relaxed">
-                  File <strong>{downloadedFileName}</strong> selesai diunduh. Ketuk file tersebut di daftar unduhan untuk langsung memperbarui aplikasi.
-                </p>
+              <div className="rounded-2xl bg-emerald-500/12 border border-emerald-300/60 dark:border-emerald-800 p-3 flex items-center gap-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>{downloadedFileName}</span>
               </div>
             )}
 
@@ -270,29 +251,31 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
             )}
 
             {/* Actions */}
-            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+            <div className="flex gap-2.5">
               {(stage === 'prompt' || stage === 'error') && (
                 <>
                   <button
                     type="button"
                     onClick={handleStartUpdate}
-                    className="flex-1 min-h-[46px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm shadow-sky-600/25 transition-all"
+                    className="flex-1 min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 shadow-sm shadow-sky-600/25 transition-all"
                   >
                     <Download className="w-4 h-4" />
                     <span>
                       {stage === 'error'
-                        ? 'Coba Lagi'
-                        : update.source === 'pwa-sw'
-                        ? 'Perbarui Sekarang'
-                        : 'Unduh & Pasang'}
+                        ? lang === 'id'
+                          ? 'Coba Lagi'
+                          : 'Retry'
+                        : lang === 'id'
+                        ? 'Perbarui'
+                        : 'Update'}
                     </span>
                   </button>
                   <button
                     type="button"
                     onClick={handleDismiss}
-                    className="min-h-[46px] px-4 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold"
+                    className="min-h-[44px] px-4 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold"
                   >
-                    Nanti
+                    {lang === 'id' ? 'Nanti' : 'Later'}
                   </button>
                 </>
               )}
@@ -302,17 +285,17 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                   <button
                     type="button"
                     onClick={handleRetryInstall}
-                    className="flex-1 min-h-[46px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                    className="flex-1 min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Pasang Sekarang</span>
+                    <span>{lang === 'id' ? 'Pasang' : 'Install'}</span>
                   </button>
                   <button
                     type="button"
                     onClick={handleDismiss}
-                    className="min-h-[46px] px-4 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold"
+                    className="min-h-[44px] px-4 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold"
                   >
-                    Tutup
+                    {lang === 'id' ? 'Tutup' : 'Close'}
                   </button>
                 </>
               )}
@@ -321,9 +304,9 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full min-h-[46px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold"
+                  className="w-full min-h-[44px] px-4 rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold"
                 >
-                  Selesai
+                  {lang === 'id' ? 'Selesai' : 'Done'}
                 </button>
               )}
             </div>

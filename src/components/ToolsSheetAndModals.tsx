@@ -147,7 +147,7 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
       >
         <motion.div
           initial={{ y: 24, opacity: 0, scale: 0.97 }}
@@ -155,7 +155,7 @@ export const AllToolsSheet: React.FC<AllToolsSheetProps> = ({
           exit={{ y: 24, opacity: 0, scale: 0.97 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 overflow-y-auto"
+          className="w-full max-w-lg max-h-full rounded-3xl softglass-elevated p-5 overflow-y-auto"
         >
           <div className="flex items-center justify-between mb-5">
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -404,14 +404,14 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
       >
         <motion.div
           initial={{ y: 24, opacity: 0, scale: 0.98 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           exit={{ y: 24, opacity: 0, scale: 0.98 }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+          className="w-full max-w-lg max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden"
         >
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
           <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">

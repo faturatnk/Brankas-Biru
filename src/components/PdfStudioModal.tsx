@@ -574,7 +574,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 p-3 sm:p-4"
+        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
       >
         <motion.div
           initial={{ y: 20, opacity: 0, scale: 0.98 }}
@@ -582,7 +582,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
           exit={{ y: 20, opacity: 0, scale: 0.98 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-4xl max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+          className="w-full max-w-4xl max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden"
         >
         {/* Top Studio Bar */}
         <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">

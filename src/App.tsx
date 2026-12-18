@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
   Archive,
@@ -279,20 +280,40 @@ export default function App() {
       });
   }, []);
 
-  // Theme mode (default: Light)
+  // Theme mode (default: Light) + Status bar icon contrast sync on native
   useEffect(() => {
     const theme = meta?.settings.theme || 'light';
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
+    const syncStatusBarContrast = (appIsDark: boolean) => {
+      if (!Capacitor.isNativePlatform()) return;
+      const darkScreenActive =
+        appIsDark ||
+        showDirectScanner ||
+        (!isBooting && Boolean(meta?.onboardingCompleted) && isLocked && Boolean(meta?.settings.pinEnabled));
+      SystemBars.setStyle({
+        bar: SystemBarType.StatusBar,
+        style: darkScreenActive ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
+      }).catch(() => {});
+    };
+
     const applyTheme = () => {
       const shouldDark = theme === 'dark' || (theme === 'auto' && media.matches);
       document.documentElement.classList.toggle('dark', shouldDark);
+      syncStatusBarContrast(shouldDark);
     };
 
     applyTheme();
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
-  }, [meta?.settings.theme]);
+  }, [
+    isBooting,
+    isLocked,
+    meta?.onboardingCompleted,
+    meta?.settings.pinEnabled,
+    meta?.settings.theme,
+    showDirectScanner,
+  ]);
 
   const [systemLang, setSystemLang] = useState<AppLanguage>(() => resolveSystemLanguage());
 
@@ -630,7 +651,7 @@ export default function App() {
   }, [lang]);
 
   const bootFallback = (
-    <div className="min-h-screen flex items-center justify-center bg-[#F2F6FC] dark:bg-[#070D19]">
+    <div className="min-h-[100dvh] pt-[var(--safe-top)] pb-[var(--safe-bottom)] flex items-center justify-center bg-[#F2F6FC] dark:bg-[#070D19]">
       <div className="h-10 w-10 rounded-full border-3 border-sky-600 border-t-transparent animate-spin" />
     </div>
   );
@@ -753,10 +774,10 @@ export default function App() {
         </aside>
 
         {/* Main Content Viewport */}
-        <div className="flex-1 flex flex-col min-w-0 pb-28 lg:pb-10">
+        <div className="flex-1 flex flex-col min-w-0 pb-[calc(var(--safe-bottom)+7rem)] lg:pb-10">
           {/* Compact Top Header */}
           <header
-            className={`px-4 sm:px-6 lg:px-8 pt-4 sm:pt-6 flex items-center justify-between gap-3 z-20 transition-colors ${
+            className={`px-4 sm:px-6 lg:px-8 pt-[calc(var(--safe-top)+1rem)] sm:pt-[calc(var(--safe-top)+1.5rem)] flex items-center justify-between gap-3 z-20 transition-colors ${
               activeTab !== 'beranda'
                 ? 'sticky top-0 pb-3 bg-[#F2F6FC] dark:bg-[#070D19]'
                 : 'relative pb-2'
@@ -1129,7 +1150,7 @@ export default function App() {
       </div>
 
       {/* Mobile Floating Pill Dock (Slideable between menus + Prominent Center Scan Button) */}
-      <nav className="lg:hidden fixed bottom-3 left-2.5 right-2.5 z-30 pb-safe pointer-events-none flex justify-center overflow-visible">
+      <nav className="lg:hidden fixed bottom-[calc(var(--safe-bottom)+0.75rem)] left-2.5 right-2.5 z-30 pointer-events-none flex justify-center overflow-visible">
         <LayoutGroup id="mobile-nav">
           <div
             onTouchStart={handleDockTouchStart}
@@ -1314,7 +1335,7 @@ export default function App() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowTrashModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/70 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
             >
               <motion.div
                 initial={{ y: 20, opacity: 0, scale: 0.97 }}
@@ -1322,7 +1343,7 @@ export default function App() {
                 exit={{ y: 20, opacity: 0, scale: 0.97 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+                className="w-full max-w-lg max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden"
               >
                 <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
                   <div>
@@ -1505,7 +1526,7 @@ export default function App() {
             initial={{ opacity: 0, y: -16 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -16 }}
-            className="fixed top-4 left-1/2 -translate-x-1/2 z-[90] rounded-2xl bg-slate-900 dark:bg-sky-600 text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
+            className="fixed top-[calc(var(--safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-[90] max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900 dark:bg-sky-600 text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
           >
             {toast}
           </motion.div>

@@ -353,7 +353,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 h-[100dvh] overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100">
-      <div className="relative z-10 h-full min-h-0 [@media(max-height:560px)]:h-auto [@media(max-height:560px)]:min-h-[100dvh] max-w-lg mx-auto px-4 sm:px-6 pt-[calc(env(safe-area-inset-top,0px)+clamp(0.65rem,1.6dvh,1.25rem))] pb-[calc(env(safe-area-inset-bottom,0px)+clamp(0.75rem,1.8dvh,1.35rem))] flex flex-col">
+      <div className="relative z-10 h-full min-h-0 [@media(max-height:560px)]:h-auto [@media(max-height:560px)]:min-h-[100dvh] max-w-lg mx-auto px-4 sm:px-6 pt-[calc(var(--safe-top)+clamp(0.65rem,1.6dvh,1.25rem))] pb-[calc(var(--safe-bottom)+clamp(0.75rem,1.8dvh,1.35rem))] flex flex-col">
         {/* PHASE 1: WELCOME FEATURE CAROUSEL */}
         {phase === 'welcome' && (
           <div className="animate-ob-in flex-1 min-h-0 flex flex-col justify-between gap-[clamp(0.5rem,1.5dvh,1.1rem)]">

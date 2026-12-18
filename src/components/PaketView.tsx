@@ -222,14 +222,14 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedPkg(null)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
             >
               <motion.div
                 initial={{ y: 24, opacity: 0, scale: 0.98 }}
                 animate={{ y: 0, opacity: 1, scale: 1 }}
                 exit={{ y: 24, opacity: 0, scale: 0.98 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-w-lg max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+                className="w-full max-w-lg max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden"
               >
               <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
                 <div className="min-w-0 pr-2">
@@ -319,7 +319,7 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowCustomModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
             >
               <motion.form
                 initial={{ scale: 0.95, opacity: 0 }}
@@ -327,7 +327,7 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
                 exit={{ scale: 0.95, opacity: 0 }}
                 onClick={(e) => e.stopPropagation()}
                 onSubmit={handleCreateCustomPackage}
-                className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 space-y-4 overflow-y-auto"
+                className="w-full max-w-md max-h-full rounded-3xl softglass-elevated p-5 space-y-4 overflow-y-auto"
               >
               <div className="flex items-center justify-between">
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">

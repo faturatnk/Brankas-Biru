@@ -221,7 +221,7 @@ export const PengingatView: React.FC<PengingatViewProps> = React.memo(({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setShowAddModal(false)}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
             >
               <motion.form
                 initial={{ scale: 0.95, opacity: 0 }}
@@ -230,7 +230,7 @@ export const PengingatView: React.FC<PengingatViewProps> = React.memo(({
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 onClick={(e) => e.stopPropagation()}
                 onSubmit={handleAddReminder}
-                className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl softglass-elevated p-5 space-y-4 overflow-y-auto"
+                className="w-full max-w-md max-h-full rounded-3xl softglass-elevated p-5 space-y-4 overflow-y-auto"
               >
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-lg font-bold text-slate-900 dark:text-white">

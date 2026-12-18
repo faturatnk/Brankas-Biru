@@ -538,7 +538,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
         {step === 'camera' && (
           <>
             {/* Top Bar — Sleek BrankasBiru Obsidian Studio Header */}
-            <div className="relative z-30 flex items-center justify-between px-3 sm:px-5 pt-[calc(env(safe-area-inset-top,0px)+0.25rem)] pb-1.5 bg-[#050914] shrink-0">
+            <div className="relative z-30 flex items-center justify-between px-3 sm:px-5 pt-[calc(var(--safe-top)+0.5rem)] pb-1.5 bg-[#050914] shrink-0">
               <button
                 type="button"
                 onClick={onClose}
@@ -851,7 +851,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             </div>
 
             {/* Bottom Dock: Mode Strip + Action Controls */}
-            <div className="relative z-20 bg-[#050914] pt-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)] px-3 sm:px-6 space-y-2.5 shrink-0">
+            <div className="relative z-20 bg-[#050914] pt-2 pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-6 space-y-2.5 shrink-0">
               {/* Sleek Mode Selector Carousel */}
               <div className="flex items-center justify-center gap-2 sm:gap-4 overflow-x-auto no-scrollbar">
                 {modeTabs.map((tab) => {
@@ -1015,7 +1015,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
         {/* Crop & Enhance Studio */}
         {step === 'crop' && (
           <>
-            <div className="flex items-center justify-between px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-3 border-b border-white/10 bg-[#0B1324] shrink-0">
+            <div className="flex items-center justify-between px-4 pt-[calc(var(--safe-top)+0.75rem)] pb-3 border-b border-white/10 bg-[#0B1324] shrink-0">
               <button
                 type="button"
                 onClick={() => {
@@ -1105,7 +1105,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             </div>
 
             {/* Crop Actions & Filters */}
-            <div className="bg-[#0B1324] border-t border-white/10 p-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+0.85rem)] space-y-2.5 shrink-0">
+            <div className="bg-[#0B1324] border-t border-white/10 p-3 sm:p-4 pb-[calc(var(--safe-bottom)+0.85rem)] space-y-2.5 shrink-0">
               <div className="flex items-center justify-between gap-2 max-w-lg mx-auto">
                 <button
                   type="button"

@@ -125,7 +125,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#082454] text-white px-4 sm:px-5 py-[clamp(0.75rem,2.4dvh,1.75rem)] pb-safe">
+    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#082454] text-white px-4 sm:px-5 pt-[calc(var(--safe-top)+clamp(0.75rem,2.4dvh,1.75rem))] pb-[calc(var(--safe-bottom)+clamp(0.75rem,2.4dvh,1.75rem))]">
 
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -270,7 +270,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowResetModal(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
           >
             <motion.form
               initial={{ y: 24, opacity: 0, scale: 0.98 }}
@@ -278,7 +278,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
               exit={{ y: 24, opacity: 0, scale: 0.98 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleResetSubmit}
-              className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
+              className="w-full max-w-md max-h-full rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
             >
               <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
                 <h2 className="text-base font-bold">
@@ -365,14 +365,14 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowEmergency(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 p-3 sm:p-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
           >
             <motion.div
               initial={{ y: 24, opacity: 0, scale: 0.98 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 24, opacity: 0, scale: 0.98 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-[calc(100dvh-2rem)] rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
+              className="w-full max-w-md max-h-full rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
             >
               <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
                 <div>
