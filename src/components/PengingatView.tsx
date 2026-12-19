@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Bell, CalendarClock, CheckCircle2, Plus, Trash2, X } from 'lucide-react';
 import { AppLanguage, CustomReminder, VaultDocument } from '../types/vault';
+import { useBackHandler } from '../utils/backHandler';
 import { ModalPortal } from './ModalPortal';
 
 interface PengingatViewProps {
@@ -24,6 +25,8 @@ export const PengingatView: React.FC<PengingatViewProps> = React.memo(({
   const [title, setTitle] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
+
+  useBackHandler(showAddModal, () => setShowAddModal(false));
 
   useEffect(() => {
     if (openAddTrigger > 0) {

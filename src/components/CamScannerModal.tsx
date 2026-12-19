@@ -5,6 +5,7 @@ import {
   Check,
   CreditCard,
   Crop,
+  Eye,
   FileUp,
   FolderOpen,
   Grid3x3,
@@ -23,16 +24,22 @@ import {
   ZapOff,
 } from 'lucide-react';
 import { AppLanguage } from '../types/vault';
+import { useBackHandler } from '../utils/backHandler';
 import { ModalPortal } from './ModalPortal';
 import { OCRReadResult, parseIndonesianDocMetadata, readDocumentOCR } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
 import {
   applyPerspectiveCropAndFilter,
+  computeCoverCropRect,
   DEFAULT_QUAD,
   detectDocumentQuad,
+  ID_CARD_QUAD,
   Point,
   Quad,
+  rotateImageDataUrlCW90,
+  rotateQuadCW90,
   ScanFilter,
+  smoothQuad,
 } from '../utils/scannerEngine';
 
 type CameraPresetMode = 'idcard' | 'scan' | 'ocr' | 'sign';
@@ -65,19 +72,29 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
   const [step, setStep] = useState<'camera' | 'crop'>('camera');
   const [batchMode, setBatchMode] = useState<'single' | 'batch'>('single');
   const [presetMode, setPresetMode] = useState<CameraPresetMode>('scan');
-  const [autoCapture, setAutoCapture] = useState<boolean>(smartCamera);
+  // Auto-capture defaults to OFF when opening the camera
+  const [autoCapture, setAutoCapture] = useState<boolean>(false);
   const [hdQuality, setHdQuality] = useState<boolean>(true);
   const [showGrid, setShowGrid] = useState<boolean>(false);
   const [showMoreMenu, setShowMoreMenu] = useState<boolean>(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [flashBurst, setFlashBurst] = useState(false);
+  const [isLowLight, setIsLowLight] = useState(false);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
+
+  // Guard against stale async getUserMedia calls when closing or switching cameras
+  const cameraReqIdRef = useRef(0);
+  const noticeTimerRef = useRef<number | null>(null);
 
   // Live detection refs (updated directly in SVG DOM to avoid per-frame React re-renders)
   const [isDocLocked, setIsDocLocked] = useState(false);
   const isDocLockedRef = useRef(false);
+  const isLowLightRef = useRef(false);
   const lastQuadRef = useRef<Quad>(DEFAULT_QUAD);
+  const smoothedQuadRef = useRef<Quad>(DEFAULT_QUAD);
   const stabilityRef = useRef(0);
   const livePolyRef = useRef<SVGPolygonElement>(null);
   const liveCircleRefs = useRef<(SVGCircleElement | null)[]>([]);
@@ -88,13 +105,43 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
   const [rawImage, setRawImage] = useState<string>('');
   const [cropQuad, setCropQuad] = useState<Quad>(DEFAULT_QUAD);
   const [activeFilter, setActiveFilter] = useState<ScanFilter>(smartCamera ? 'magic' : 'original');
-  const [rotation, setRotation] = useState(0);
   const [draggingCorner, setDraggingCorner] = useState<number | null>(null);
   const [previewCropped, setPreviewCropped] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isRotating, setIsRotating] = useState(false);
   const [ocrProgress, setOcrProgress] = useState<number | null>(null);
   const [runOcrOnApply, setRunOcrOnApply] = useState(false);
   const [pendingFilename, setPendingFilename] = useState<string | undefined>(undefined);
+
+  const showNotice = useCallback((msg: string) => {
+    setStatusNotice(msg);
+    if (noticeTimerRef.current) {
+      window.clearTimeout(noticeTimerRef.current);
+    }
+    noticeTimerRef.current = window.setTimeout(() => {
+      setStatusNotice(null);
+      noticeTimerRef.current = null;
+    }, 2800);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) {
+        window.clearTimeout(noticeTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Nested Android back button handlers (LIFO)
+  useBackHandler(step === 'crop', () => {
+    if (isProcessing) return;
+    setStep('camera');
+    setPreviewCropped(null);
+    setRawImage('');
+    setDraggingCorner(null);
+  });
+
+  useBackHandler(showMoreMenu, () => setShowMoreMenu(false));
 
   useEffect(() => {
     if (!showMoreMenu) return;
@@ -108,15 +155,25 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
   }, [showMoreMenu]);
 
   const stopCamera = useCallback(() => {
+    cameraReqIdRef.current += 1;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setTorchOn(false);
+    setTorchSupported(false);
+    setIsLowLight(false);
+    isLowLightRef.current = false;
   }, []);
 
   const startCamera = useCallback(async () => {
     stopCamera();
+    const reqId = cameraReqIdRef.current;
     setCameraError(null);
+
     if (!navigator.mediaDevices?.getUserMedia) {
       setCameraError(
         lang === 'id'
@@ -126,33 +183,69 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
       return;
     }
 
+    const primaryConstraints: MediaStreamConstraints = {
+      video: {
+        facingMode: { ideal: facingMode },
+        aspectRatio: { ideal: 3 / 4 },
+        width: { ideal: hdQuality ? 1600 : 1200 },
+        height: { ideal: hdQuality ? 2133 : 1600 },
+      },
+      audio: false,
+    };
+
+    const fallbackConstraints: MediaStreamConstraints = {
+      video: { facingMode },
+      audio: false,
+    };
+
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: {
-          facingMode,
-          aspectRatio: { ideal: 3 / 4 },
-          width: { ideal: hdQuality ? 1200 : 900 },
-          height: { ideal: hdQuality ? 1600 : 1200 },
-        },
-        audio: false,
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play().catch(() => {});
+      stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        if (reqId !== cameraReqIdRef.current) return;
+        setCameraError(
+          lang === 'id'
+            ? 'Izin kamera ditolak. Aktifkan izin kamera atau gunakan Galeri, File PDF, atau Kamera Perangkat.'
+            : 'Camera permission denied. Enable camera access or use Gallery, PDF File, or System Camera.'
+        );
+        return;
       }
-    } catch {
-      setCameraError(
-        lang === 'id'
-          ? 'Izin kamera tidak tersedia atau perangkat tanpa kamera. Gunakan Galeri, File PDF, atau Kamera Perangkat.'
-          : 'Camera permission unavailable. Use Gallery, PDF File, or System Camera.'
-      );
+      try {
+        stream = await navigator.mediaDevices.getUserMedia(fallbackConstraints);
+      } catch {
+        if (reqId !== cameraReqIdRef.current) return;
+        setCameraError(
+          lang === 'id'
+            ? 'Izin kamera tidak tersedia atau perangkat tanpa kamera. Gunakan Galeri, File PDF, atau Kamera Perangkat.'
+            : 'Camera permission unavailable. Use Gallery, PDF File, or System Camera.'
+        );
+        return;
+      }
+    }
+
+    // If closed or restarted while awaiting permission, release tracks immediately
+    if (reqId !== cameraReqIdRef.current) {
+      stream.getTracks().forEach((t) => t.stop());
+      return;
+    }
+
+    streamRef.current = stream;
+    const videoTrack = stream.getVideoTracks()[0];
+    const caps = videoTrack?.getCapabilities?.() as (MediaTrackCapabilities & { torch?: boolean }) | undefined;
+    setTorchSupported(Boolean(caps?.torch));
+    setTorchOn(false);
+
+    if (videoRef.current) {
+      videoRef.current.srcObject = stream;
+      await videoRef.current.play().catch(() => {});
     }
   }, [facingMode, hdQuality, lang, stopCamera]);
 
   useEffect(() => {
     if (step === 'camera') {
-      startCamera();
+      void startCamera();
     } else {
       stopCamera();
     }
@@ -162,6 +255,14 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
   const toggleTorch = async () => {
     const track = streamRef.current?.getVideoTracks()[0];
     if (!track) return;
+    if (!torchSupported) {
+      showNotice(
+        lang === 'id'
+          ? 'Lampu kilat tidak didukung pada kamera ini.'
+          : 'Flash is not supported on this camera.'
+      );
+      return;
+    }
     try {
       const next = !torchOn;
       await track.applyConstraints({
@@ -169,7 +270,11 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
       });
       setTorchOn(next);
     } catch {
-      // Torch not supported on hardware
+      showNotice(
+        lang === 'id'
+          ? 'Tidak dapat mengaktifkan lampu kilat.'
+          : 'Unable to toggle flash.'
+      );
     }
   };
 
@@ -222,26 +327,14 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
 
   const captureFromVideo = useCallback(async () => {
     const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return;
+    if (!video || !video.videoWidth || !video.videoHeight || isProcessing) return;
 
     setFlashBurst(true);
-    setTimeout(() => setFlashBurst(false), 180);
+    window.setTimeout(() => setFlashBurst(false), 180);
 
     const vw = video.videoWidth;
     const vh = video.videoHeight;
-    const targetRatio = 3 / 4;
-    const currentRatio = vw / vh;
-    let sx = 0;
-    let sy = 0;
-    let sw = vw;
-    let sh = vh;
-    if (currentRatio > targetRatio) {
-      sw = Math.round(vh * targetRatio);
-      sx = Math.round((vw - sw) / 2);
-    } else if (currentRatio < targetRatio) {
-      sh = Math.round(vw / targetRatio);
-      sy = Math.round((vh - sh) / 2);
-    }
+    const { sx, sy, sw, sh } = computeCoverCropRect(vw, vh, 3 / 4);
 
     const canvas = document.createElement('canvas');
     canvas.width = sw;
@@ -250,8 +343,10 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
     if (!ctx) return;
 
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, sw, sh);
-    const dataUrl = canvas.toDataURL('image/jpeg', hdQuality ? 0.95 : 0.85);
-    const { quad } = detectDocumentQuad(canvas);
+    const dataUrl = canvas.toDataURL('image/jpeg', hdQuality ? 0.95 : 0.88);
+    const { quad: detectedQuad, confidence } = detectDocumentQuad(canvas);
+    const finalQuad =
+      presetMode === 'idcard' && confidence < 0.55 ? ID_CARD_QUAD : detectedQuad;
 
     stabilityRef.current = 0;
     isDocLockedRef.current = false;
@@ -260,11 +355,25 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
       autoRingRef.current.style.opacity = '0';
     }
 
+    const outputMaxDim = hdQuality ? 2000 : 1400;
+
     if (batchMode === 'batch') {
       setIsProcessing(true);
       try {
-        const processed = await applyPerspectiveCropAndFilter(dataUrl, quad, activeFilter, 0);
+        const processed = await applyPerspectiveCropAndFilter(
+          dataUrl,
+          finalQuad,
+          activeFilter,
+          0,
+          outputMaxDim
+        );
         setCapturedPages((prev) => [...prev, processed]);
+      } catch {
+        showNotice(
+          lang === 'id'
+            ? 'Gagal memproses halaman. Coba potret ulang.'
+            : 'Failed to process page. Please retake.'
+        );
       } finally {
         setIsProcessing(false);
       }
@@ -272,11 +381,11 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
     }
 
     setRawImage(dataUrl);
-    setCropQuad(quad);
-    setRotation(0);
+    setCropQuad(finalQuad);
     setPreviewCropped(null);
+    setDraggingCorner(null);
     setStep('crop');
-  }, [activeFilter, batchMode, hdQuality]);
+  }, [activeFilter, batchMode, hdQuality, isProcessing, lang, presetMode, showNotice]);
 
   // Real-time document edge detection + auto-capture timer (zero React re-renders per frame)
   useEffect(() => {
@@ -286,21 +395,52 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       const video = videoRef.current;
-      if (!video || video.readyState < 2) return;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
 
-      const { quad, confidence } = detectDocumentQuad(video);
+      const coverRect = computeCoverCropRect(video.videoWidth, video.videoHeight, 3 / 4);
+      const { quad, confidence, brightness } = detectDocumentQuad(video, coverRect);
+
+      const lowLightNow = brightness < 65;
+      if (lowLightNow !== isLowLightRef.current) {
+        isLowLightRef.current = lowLightNow;
+        setIsLowLight(lowLightNow);
+      }
+
+      // Smooth polygon vertices to reduce live frame jitter
+      const prevSmooth = smoothedQuadRef.current;
+      const jump =
+        (Math.hypot(quad[0].x - prevSmooth[0].x, quad[0].y - prevSmooth[0].y) +
+          Math.hypot(quad[1].x - prevSmooth[1].x, quad[1].y - prevSmooth[1].y) +
+          Math.hypot(quad[2].x - prevSmooth[2].x, quad[2].y - prevSmooth[2].y) +
+          Math.hypot(quad[3].x - prevSmooth[3].x, quad[3].y - prevSmooth[3].y)) *
+        0.25;
+      const displayQuad = jump > 0.16 ? quad : smoothQuad(prevSmooth, quad, 0.35);
+      smoothedQuadRef.current = displayQuad;
 
       if (livePolyRef.current) {
         livePolyRef.current.setAttribute(
           'points',
-          `${(quad[0].x * 100).toFixed(2)},${(quad[0].y * 100).toFixed(2)} ${(quad[1].x * 100).toFixed(2)},${(quad[1].y * 100).toFixed(2)} ${(quad[2].x * 100).toFixed(2)},${(quad[2].y * 100).toFixed(2)} ${(quad[3].x * 100).toFixed(2)},${(quad[3].y * 100).toFixed(2)}`
+          `${(displayQuad[0].x * 100).toFixed(2)},${(displayQuad[0].y * 100).toFixed(2)} ${(displayQuad[1].x * 100).toFixed(2)},${(displayQuad[1].y * 100).toFixed(2)} ${(displayQuad[2].x * 100).toFixed(2)},${(displayQuad[2].y * 100).toFixed(2)} ${(displayQuad[3].x * 100).toFixed(2)},${(displayQuad[3].y * 100).toFixed(2)}`
+        );
+        const lockedColor = isDocLockedRef.current && autoCapture;
+        livePolyRef.current.setAttribute(
+          'stroke',
+          lockedColor ? '#34D399' : confidence >= 0.45 ? '#38BDF8' : 'rgba(56, 189, 248, 0.55)'
+        );
+        livePolyRef.current.setAttribute(
+          'fill',
+          lockedColor
+            ? 'rgba(52, 211, 153, 0.14)'
+            : confidence >= 0.45
+            ? 'rgba(56, 189, 248, 0.12)'
+            : 'rgba(56, 189, 248, 0.05)'
         );
       }
       for (let i = 0; i < 4; i++) {
         const circle = liveCircleRefs.current[i];
         if (circle) {
-          circle.setAttribute('cx', (quad[i].x * 100).toFixed(2));
-          circle.setAttribute('cy', (quad[i].y * 100).toFixed(2));
+          circle.setAttribute('cx', (displayQuad[i].x * 100).toFixed(2));
+          circle.setAttribute('cy', (displayQuad[i].y * 100).toFixed(2));
         }
       }
 
@@ -389,52 +529,84 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
       const imgDataUrls: string[] = [];
       for (const f of Array.from(files)) {
         if (!f.type.startsWith('image/')) continue;
-        const url = await new Promise<string>((resolve) => {
+        const url = await new Promise<string | null>((resolve) => {
           const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
+          reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+          reader.onerror = () => resolve(null);
           reader.readAsDataURL(f);
         });
-        imgDataUrls.push(url);
+        if (url) imgDataUrls.push(url);
+      }
+
+      if (imgDataUrls.length === 0) {
+        showNotice(
+          lang === 'id'
+            ? 'File tidak didukung atau gagal dibaca.'
+            : 'Unsupported or unreadable file.'
+        );
+        return;
       }
 
       if (imgDataUrls.length === 1) {
-        const img = new Image();
-        img.onload = () => {
-          const { quad } = detectDocumentQuad(img);
-          setRawImage(imgDataUrls[0]);
-          setCropQuad(quad);
-          setRotation(0);
-          setPreviewCropped(null);
-          setStep('crop');
-          setIsProcessing(false);
-        };
-        img.src = imgDataUrls[0];
+        const loaded = await new Promise<HTMLImageElement | null>((resolve) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => resolve(null);
+          img.src = imgDataUrls[0];
+        });
+        if (!loaded) {
+          showNotice(
+            lang === 'id'
+              ? 'Gambar rusak atau gagal dimuat.'
+              : 'Image is corrupted or failed to load.'
+          );
+          return;
+        }
+        const { quad } = detectDocumentQuad(loaded);
+        setRawImage(imgDataUrls[0]);
+        setCropQuad(quad);
+        setPreviewCropped(null);
+        setDraggingCorner(null);
+        setStep('crop');
         return;
-      } else if (imgDataUrls.length > 1) {
-        await finishWithPages([...capturedPages, ...imgDataUrls], cleanName);
       }
+
+      await finishWithPages([...capturedPages, ...imgDataUrls], cleanName);
+    } catch {
+      showNotice(
+        lang === 'id'
+          ? 'Terjadi kesalahan saat membuka file.'
+          : 'Error opening file.'
+      );
     } finally {
       setIsProcessing(false);
     }
   };
 
   const renderLiveFilterPreview = useCallback(
-    async (quad: Quad, filter: ScanFilter, rot: number) => {
+    async (quad: Quad, filter: ScanFilter) => {
       if (!rawImage) return;
       setIsProcessing(true);
       try {
-        const res = await applyPerspectiveCropAndFilter(rawImage, quad, filter, rot, 820);
+        const res = await applyPerspectiveCropAndFilter(rawImage, quad, filter, 0, 960);
         setPreviewCropped(res);
+      } catch {
+        showNotice(
+          lang === 'id'
+            ? 'Gagal menampilkan pratinjau filter.'
+            : 'Failed to render filter preview.'
+        );
       } finally {
         setIsProcessing(false);
       }
     },
-    [rawImage]
+    [lang, rawImage, showNotice]
   );
 
   const handleCornerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (draggingCorner === null || !cropBoxRef.current) return;
     const rect = cropBoxRef.current.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
     const nx = Math.max(0.01, Math.min(0.99, (e.clientX - rect.left) / rect.width));
     const ny = Math.max(0.01, Math.min(0.99, (e.clientY - rect.top) / rect.height));
     setCropQuad((prev) => {
@@ -449,20 +621,63 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
     if (!rawImage) return;
     const img = new Image();
     img.onload = () => {
-      const { quad } = detectDocumentQuad(img);
-      setCropQuad(quad);
-      setPreviewCropped(null);
+      try {
+        const { quad, confidence } = detectDocumentQuad(img);
+        setCropQuad(quad);
+        setPreviewCropped(null);
+        if (confidence < 0.35) {
+          showNotice(
+            lang === 'id'
+              ? 'Tepi dokumen kurang jelas, sesuaikan sudut manual bila perlu.'
+              : 'Edges are faint; adjust corners manually if needed.'
+          );
+        }
+      } catch {
+        showNotice(
+          lang === 'id' ? 'Gagal mendeteksi ulang tepi dokumen.' : 'Failed to re-detect edges.'
+        );
+      }
+    };
+    img.onerror = () => {
+      showNotice(
+        lang === 'id' ? 'Gagal memuat ulang gambar.' : 'Failed to reload image.'
+      );
     };
     img.src = rawImage;
+  };
+
+  const handleRotateCW90 = async () => {
+    if (!rawImage || isProcessing || isRotating) return;
+    setIsRotating(true);
+    try {
+      const rotatedUrl = await rotateImageDataUrlCW90(rawImage);
+      const rotatedQuad = rotateQuadCW90(cropQuad);
+      setRawImage(rotatedUrl);
+      setCropQuad(rotatedQuad);
+      setPreviewCropped(null);
+      setDraggingCorner(null);
+    } catch {
+      showNotice(
+        lang === 'id' ? 'Gagal memutar gambar.' : 'Failed to rotate image.'
+      );
+    } finally {
+      setIsRotating(false);
+    }
   };
 
   const handleConfirmPage = async (addMore: boolean) => {
     if (!rawImage) return;
     setIsProcessing(true);
     try {
-      const finalImg =
-        previewCropped ||
-        (await applyPerspectiveCropAndFilter(rawImage, cropQuad, activeFilter, rotation));
+      // Always render full-resolution final scan instead of reusing the smaller preview image
+      const outputMaxDim = hdQuality ? 2000 : 1400;
+      const finalImg = await applyPerspectiveCropAndFilter(
+        rawImage,
+        cropQuad,
+        activeFilter,
+        0,
+        outputMaxDim
+      );
       const allPages = [...capturedPages, finalImg];
 
       if (addMore) {
@@ -471,11 +686,17 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
         setStep('camera');
         setRawImage('');
         setPreviewCropped(null);
-        setIsProcessing(false);
+        setDraggingCorner(null);
         return;
       }
 
       await finishWithPages(allPages);
+    } catch {
+      showNotice(
+        lang === 'id'
+          ? 'Gagal memproses hasil scan. Coba sesuaikan sudut atau ulangi.'
+          : 'Failed to process scan. Adjust corners or retake.'
+      );
     } finally {
       setIsProcessing(false);
     }
@@ -555,7 +776,11 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                   aria-label={lang === 'id' ? 'Lampu kilat' : 'Flash'}
                   title={lang === 'id' ? 'Lampu kilat' : 'Flash'}
                   className={`min-h-[44px] min-w-[44px] flex items-center justify-center rounded-full active:scale-95 transition-all ${
-                    torchOn ? 'text-amber-300 bg-amber-400/15' : 'text-white/85 hover:bg-white/10'
+                    torchOn
+                      ? 'text-amber-300 bg-amber-400/15'
+                      : torchSupported
+                      ? 'text-white/85 hover:bg-white/10'
+                      : 'text-white/40 hover:bg-white/5'
                   }`}
                 >
                   {torchOn ? <Zap className="w-5 h-5" /> : <ZapOff className="w-5 h-5" />}
@@ -721,7 +946,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                       playsInline
                       muted
                       autoPlay
-                      className="h-full w-full object-cover"
+                      className={`h-full w-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''}`}
                     />
 
                     {/* Subtle Corner Framing Brackets */}
@@ -785,9 +1010,25 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                     )}
 
                     {/* Subtle Top Viewfinder Guidance Hint */}
-                    <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10">
-                      <div className="px-3 py-1 rounded-full bg-slate-950/80 border border-white/15 text-[11px] font-medium text-sky-100 whitespace-nowrap">
-                        {autoCapture
+                    <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-10 max-w-[90%]">
+                      <div
+                        className={`px-3 py-1 rounded-full border text-[11px] font-medium whitespace-nowrap transition-colors ${
+                          isLowLight && !torchOn
+                            ? 'bg-amber-950/85 border-amber-400/45 text-amber-200'
+                            : isDocLocked && autoCapture
+                            ? 'bg-emerald-950/85 border-emerald-400/45 text-emerald-200'
+                            : 'bg-slate-950/80 border-white/15 text-sky-100'
+                        }`}
+                      >
+                        {isLowLight && !torchOn
+                          ? torchSupported
+                            ? lang === 'id'
+                              ? 'Cahaya redup · nyalakan lampu kilat'
+                              : 'Low light · turn on flash'
+                            : lang === 'id'
+                            ? 'Cahaya redup · tambah pencahayaan'
+                            : 'Low light · add lighting'
+                          : autoCapture
                           ? isDocLocked
                             ? lang === 'id'
                               ? 'Dokumen terdeteksi · tahan stabil...'
@@ -1018,11 +1259,14 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             <div className="flex items-center justify-between px-4 pt-[calc(var(--safe-top)+0.75rem)] pb-3 border-b border-white/10 bg-[#0B1324] shrink-0">
               <button
                 type="button"
+                disabled={isProcessing}
                 onClick={() => {
                   setStep('camera');
                   setPreviewCropped(null);
+                  setRawImage('');
+                  setDraggingCorner(null);
                 }}
-                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-300 hover:bg-white/10"
+                className="min-h-[40px] px-3 rounded-xl text-xs font-semibold text-slate-300 hover:bg-white/10 disabled:opacity-40"
               >
                 {lang === 'id' ? 'Ulangi' : 'Retake'}
               </button>
@@ -1032,6 +1276,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label={lang === 'id' ? 'Tutup' : 'Close'}
                 className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-white/10 shrink-0"
               >
                 <X className="w-5 h-5" />
@@ -1039,7 +1284,7 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             </div>
 
             {/* Interactive 4-Corner Perspective Crop Canvas */}
-            <div className="flex-1 min-h-0 w-full flex items-center justify-center p-2 sm:p-4 bg-[#050914] overflow-hidden [container-type:size]">
+            <div className="flex-1 min-h-0 w-full flex items-center justify-center p-3 sm:p-5 bg-[#050914] overflow-hidden [container-type:size]">
               {previewCropped ? (
                 <div className="relative max-h-[100cqh] max-w-[100cqw] rounded-2xl overflow-hidden shadow-2xl border border-white/15 flex items-center justify-center">
                   <img
@@ -1050,9 +1295,10 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setPreviewCropped(null)}
-                    className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/85 text-xs font-semibold text-white border border-white/20"
+                    className="absolute bottom-3 right-3 px-3 py-1.5 rounded-xl bg-slate-900/90 text-xs font-semibold text-white border border-white/20 flex items-center gap-1.5 shadow-lg"
                   >
-                    {lang === 'id' ? 'Atur Sudut Crop' : 'Adjust Corners'}
+                    <Crop className="w-3.5 h-3.5 text-sky-400" />
+                    <span>{lang === 'id' ? 'Atur Sudut Crop' : 'Adjust Corners'}</span>
                   </button>
                 </div>
               ) : (
@@ -1060,26 +1306,32 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                   ref={cropBoxRef}
                   onPointerMove={handleCornerPointerMove}
                   onPointerUp={() => setDraggingCorner(null)}
-                  onPointerLeave={() => setDraggingCorner(null)}
+                  onPointerCancel={() => setDraggingCorner(null)}
                   className="relative inline-flex items-center justify-center max-h-[100cqh] max-w-[100cqw] select-none touch-none"
                 >
                   <img
                     src={rawImage}
                     alt="Foto Dokumen"
-                    style={{ transform: `rotate(${rotation}deg)` }}
                     className="max-h-[100cqh] max-w-[100cqw] w-auto h-auto object-contain rounded-xl pointer-events-none"
                   />
 
                   <svg
                     viewBox="0 0 100 100"
                     preserveAspectRatio="none"
-                    className="absolute inset-0 h-full w-full pointer-events-none"
+                    className="absolute inset-0 h-full w-full pointer-events-none rounded-xl overflow-hidden"
                   >
+                    {/* Spotlight mask dimming area outside the crop quad */}
+                    <path
+                      fillRule="evenodd"
+                      d={`M0 0 H100 V100 H0 Z M${(cropQuad[0].x * 100).toFixed(2)} ${(cropQuad[0].y * 100).toFixed(2)} L${(cropQuad[1].x * 100).toFixed(2)} ${(cropQuad[1].y * 100).toFixed(2)} L${(cropQuad[2].x * 100).toFixed(2)} ${(cropQuad[2].y * 100).toFixed(2)} L${(cropQuad[3].x * 100).toFixed(2)} ${(cropQuad[3].y * 100).toFixed(2)} Z`}
+                      fill="rgba(5, 9, 20, 0.52)"
+                    />
                     <polygon
                       points={polygonPoints(cropQuad)}
-                      fill="rgba(14, 165, 233, 0.16)"
+                      fill="rgba(14, 165, 233, 0.08)"
                       stroke="#38BDF8"
-                      strokeWidth="0.7"
+                      strokeWidth="0.65"
+                      strokeLinejoin="round"
                     />
                   </svg>
 
@@ -1091,13 +1343,18 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                         (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
                         setDraggingCorner(idx);
                       }}
+                      onLostPointerCapture={() => setDraggingCorner(null)}
                       style={{
                         left: `${pt.x * 100}%`,
                         top: `${pt.y * 100}%`,
                       }}
-                      className="absolute -translate-x-1/2 -translate-y-1/2 h-8 w-8 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing"
+                      className="absolute -translate-x-1/2 -translate-y-1/2 h-11 w-11 rounded-full flex items-center justify-center cursor-grab active:cursor-grabbing"
                     >
-                      <div className="h-5 w-5 rounded-full bg-sky-500 border-2 border-white shadow-lg" />
+                      <div
+                        className={`h-5 w-5 rounded-full bg-sky-500 border-2 border-white shadow-lg transition-transform ${
+                          draggingCorner === idx ? 'scale-125 ring-4 ring-sky-400/45' : 'ring-2 ring-sky-400/30'
+                        }`}
+                      />
                     </div>
                   ))}
                 </div>
@@ -1109,14 +1366,16 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
               <div className="flex items-center justify-between gap-2 max-w-lg mx-auto">
                 <button
                   type="button"
+                  disabled={isProcessing || isRotating}
                   onClick={handleAutoCropReDetect}
-                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
                 >
                   <Crop className="w-3.5 h-3.5 text-sky-400" />
                   <span>Auto Crop</span>
                 </button>
                 <button
                   type="button"
+                  disabled={isProcessing || isRotating}
                   onClick={() => {
                     setCropQuad([
                       { x: 0.01, y: 0.01 },
@@ -1126,22 +1385,47 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                     ]);
                     setPreviewCropped(null);
                   }}
-                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
                 >
                   <Maximize2 className="w-3.5 h-3.5 text-sky-400" />
                   <span>{lang === 'id' ? 'Penuh' : 'Full'}</span>
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    const nextRot = (rotation + 90) % 360;
-                    setRotation(nextRot);
-                    setPreviewCropped(null);
-                  }}
-                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  disabled={isProcessing || isRotating}
+                  onClick={() => void handleRotateCW90()}
+                  className="flex-1 min-h-[38px] rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40"
                 >
-                  <RotateCw className="w-3.5 h-3.5 text-sky-400" />
+                  <RotateCw className={`w-3.5 h-3.5 text-sky-400 ${isRotating ? 'animate-spin' : ''}`} />
                   <span>{lang === 'id' ? 'Putar' : 'Rotate'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isProcessing || isRotating}
+                  onClick={() => {
+                    if (previewCropped) {
+                      setPreviewCropped(null);
+                    } else {
+                      void renderLiveFilterPreview(cropQuad, activeFilter);
+                    }
+                  }}
+                  className={`flex-1 min-h-[38px] rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-40 ${
+                    previewCropped
+                      ? 'bg-sky-500/25 border border-sky-400/50 text-sky-200'
+                      : 'bg-white/10 hover:bg-white/15'
+                  }`}
+                >
+                  {previewCropped ? (
+                    <>
+                      <Crop className="w-3.5 h-3.5" />
+                      <span>{lang === 'id' ? 'Sudut' : 'Corners'}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="w-3.5 h-3.5 text-sky-400" />
+                      <span>{lang === 'id' ? 'Lihat' : 'Preview'}</span>
+                    </>
+                  )}
                 </button>
               </div>
 
@@ -1157,9 +1441,10 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
                   <button
                     key={f.id}
                     type="button"
+                    disabled={isProcessing || isRotating}
                     onClick={() => {
                       setActiveFilter(f.id);
-                      void renderLiveFilterPreview(cropQuad, f.id, rotation);
+                      void renderLiveFilterPreview(cropQuad, f.id);
                     }}
                     className={`min-h-[38px] px-2 rounded-xl text-[11px] font-semibold transition-all flex items-center justify-center gap-1 ${
                       activeFilter === f.id
@@ -1230,6 +1515,20 @@ export const CamScannerModal: React.FC<CamScannerModalProps> = ({
             </div>
           </>
         )}
+
+        {/* Inline Toast Notification for Errors & Hints */}
+        <AnimatePresence>
+          {statusNotice && (
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              className="pointer-events-none fixed left-1/2 -translate-x-1/2 top-[calc(var(--safe-top)+4rem)] z-[95] px-4 py-2 rounded-full bg-slate-900/95 border border-sky-400/35 text-xs font-medium text-white shadow-xl max-w-[90vw] text-center"
+            >
+              {statusNotice}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </motion.div>
     </ModalPortal>
   );

@@ -92,6 +92,12 @@ jobs:
             if (!xml.includes("android.hardware.camera")) {
               xml = xml.replace("</manifest>", `    <uses-feature android:name="android.hardware.camera" android:required="false" />\n</manifest>`);
             }
+            // Ensure hardware back button and swipe-back gesture route to @capacitor/app backButton listener on Android 13+
+            if (!xml.includes("android:enableOnBackInvokedCallback")) {
+              xml = xml.replace("<application", `<application android:enableOnBackInvokedCallback="false"`);
+            } else {
+              xml = xml.replace(/android:enableOnBackInvokedCallback="(true|false)"/, `android:enableOnBackInvokedCallback="false"`);
+            }
             fs.writeFileSync(manifestPath, xml, "utf8");
 
             // 2. Auto-bump versionCode & versionName + lock consistent debug signing keystore

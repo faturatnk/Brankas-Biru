@@ -24,6 +24,7 @@ import { downloadDocumentAsJPG, downloadDocumentAsPDF } from '../utils/exporter'
 import { PdfToolId } from '../utils/pdfStudio';
 import { InteractiveWidgets } from './InteractiveWidgets';
 import { MascotSVG } from './MascotSVG';
+import { SmartDocThumbnail } from './SmartDocThumbnail';
 import { ToolKey } from './ToolsSheetAndModals';
 
 interface BerandaViewProps {
@@ -330,22 +331,8 @@ export const BerandaView: React.FC<BerandaViewProps> = React.memo(({
                 onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
                 className="softglass rounded-3xl p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/90 dark:hover:bg-slate-800/80 transition-all"
               >
-                <div className="flex items-center gap-3.5 min-w-0 flex-1">
-                  <div className="h-14 w-14 rounded-2xl overflow-hidden bg-sky-50/90 dark:bg-slate-800/90 border border-sky-200/70 dark:border-slate-700/50 p-1 flex items-center justify-center shrink-0">
-                    {doc.pages[0] ? (
-                      <img
-                        src={doc.pages[0]}
-                        alt={doc.title}
-                        loading="lazy"
-                        decoding="async"
-                        className="max-h-full max-w-full object-contain rounded-lg"
-                      />
-                    ) : (
-                      <div className="h-full w-full flex items-center justify-center text-sky-600">
-                        <FileText className="w-6 h-6" />
-                      </div>
-                    )}
-                  </div>
+                <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+                  <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="list" />
                   <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                       {doc.title}

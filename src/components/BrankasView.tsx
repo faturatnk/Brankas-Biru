@@ -1,5 +1,6 @@
 import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
+  Eye,
   FileImage,
   FilePlus2,
   FileText,
@@ -21,6 +22,7 @@ import {
   VaultDocument,
 } from '../types/vault';
 import { downloadDocumentAsJPG, downloadDocumentAsPDF } from '../utils/exporter';
+import { SmartDocThumbnail } from './SmartDocThumbnail';
 
 type BrankasCategoryFilter = 'favorit' | 'all' | DocCategory;
 
@@ -373,20 +375,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
               onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
               className="softglass rounded-3xl overflow-hidden cursor-pointer hover:shadow-lg hover:shadow-sky-900/10 active:scale-[0.985] transition-all flex flex-col justify-between group [contain:layout_style_paint]"
             >
-              <div className="relative h-44 bg-sky-50/90 dark:bg-slate-800/90 p-2.5 flex items-center justify-center overflow-hidden">
-                {doc.pages[0] ? (
-                  <img
-                    src={doc.pages[0]}
-                    alt={doc.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="max-h-full max-w-full w-auto h-auto object-contain rounded-xl shadow-xs group-hover:scale-[1.02] transition-transform duration-300"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-sky-600">
-                    <FileText className="w-10 h-10" />
-                  </div>
-                )}
+              <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="card">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -423,7 +412,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     )}
                   </div>
                 )}
-              </div>
+              </SmartDocThumbnail>
 
               <div className="p-4 flex-1 flex flex-col justify-between">
                 <div>
@@ -451,9 +440,22 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      onPreviewDoc(doc);
+                    }}
+                    title={lang === 'id' ? 'Lihat tanpa mengunduh' : 'View without downloading'}
+                    className="flex-[1.3] min-h-[38px] rounded-xl bg-sky-600 hover:bg-sky-700 active:scale-[0.98] text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm shadow-sky-600/20 transition-all"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{lang === 'id' ? 'Lihat' : 'View'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       downloadDocumentAsPDF(doc);
                       onNotify(`${doc.title}.pdf diunduh`);
                     }}
+                    title={lang === 'id' ? 'Unduh PDF' : 'Download PDF'}
                     className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5" />
@@ -466,6 +468,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                       downloadDocumentAsJPG(doc);
                       onNotify(`${doc.title}.jpg diunduh`);
                     }}
+                    title={lang === 'id' ? 'Unduh JPG' : 'Download JPG'}
                     className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <FileImage className="w-3.5 h-3.5" />
@@ -482,18 +485,10 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
             <div
               key={doc.id}
               onClick={() => onPreviewDoc(doc)}
-              className="softglass rounded-2xl p-3 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors [contain:layout_style_paint]"
+              className="softglass rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors [contain:layout_style_paint]"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
-                <div className="h-14 w-14 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
-                  <img
-                    src={doc.pages[0]}
-                    alt={doc.title}
-                    loading="lazy"
-                    decoding="async"
-                    className="max-h-full max-w-full object-contain rounded-lg"
-                  />
-                </div>
+                <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="list" />
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                     {doc.title}
@@ -506,9 +501,6 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     <span className="tabular-nums">{doc.pages.length} hal</span>
                   </div>
                 </div>
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -516,7 +508,25 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     onToggleFavorite(doc);
                   }}
                   aria-label={lang === 'id' ? 'Tandai Favorit' : 'Toggle Favorite'}
-                  className={`min-h-[40px] min-w-[40px] rounded-xl flex items-center justify-center transition-colors ${
+                  className={`sm:hidden min-h-[38px] min-w-[38px] rounded-xl flex items-center justify-center transition-colors shrink-0 ${
+                    doc.isFavorite
+                      ? 'bg-amber-500/15 text-amber-500'
+                      : 'text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-amber-500'
+                  }`}
+                >
+                  <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-amber-400' : ''}`} />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-700/50">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite(doc);
+                  }}
+                  aria-label={lang === 'id' ? 'Tandai Favorit' : 'Toggle Favorite'}
+                  className={`hidden sm:flex min-h-[40px] min-w-[40px] rounded-xl items-center justify-center transition-colors ${
                     doc.isFavorite
                       ? 'bg-amber-500/15 text-amber-500'
                       : 'text-slate-400 hover:bg-slate-200/60 dark:hover:bg-slate-800 hover:text-amber-500'
@@ -528,10 +538,23 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
+                    onPreviewDoc(doc);
+                  }}
+                  title={lang === 'id' ? 'Lihat tanpa mengunduh' : 'View without downloading'}
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[40px] px-3 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>{lang === 'id' ? 'Lihat' : 'View'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
                     downloadDocumentAsPDF(doc);
                     onNotify(`${doc.title}.pdf diunduh`);
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  title={lang === 'id' ? 'Unduh PDF' : 'Download PDF'}
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   PDF
                 </button>
@@ -542,7 +565,8 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     downloadDocumentAsJPG(doc);
                     onNotify(`${doc.title}.jpg diunduh`);
                   }}
-                  className="min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
+                  title={lang === 'id' ? 'Unduh JPG' : 'Download JPG'}
+                  className="flex-1 sm:flex-none min-h-[38px] sm:min-h-[40px] px-3 rounded-xl bg-sky-500/10 text-sky-700 dark:text-sky-300 text-xs font-semibold hover:bg-sky-500/20"
                 >
                   JPG
                 </button>

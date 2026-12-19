@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import {
@@ -68,6 +69,7 @@ import {
   loadUpdateConfig,
   subscribePwaUpdateReady,
 } from './utils/appUpdater';
+import { dispatchBackHandler, useBackHandler } from './utils/backHandler';
 import { saveBlobCrossPlatform } from './utils/nativeDownload';
 import { OCRReadResult } from './utils/ocrReader';
 import { PdfToolId } from './utils/pdfStudio';
@@ -148,12 +150,21 @@ export default function App() {
 
   const activeTabRef = useRef<ActiveTab>(activeTab);
   activeTabRef.current = activeTab;
+  const tabHistoryRef = useRef<ActiveTab[]>([]);
+  const lastBackExitRef = useRef<number>(0);
 
-  const selectTab = useCallback(
-    (nextTab: ActiveTab) => {
+  const navigateToTab = useCallback(
+    (nextTab: ActiveTab, pushHistory: boolean) => {
       setShowBrankasMenu(false);
       const prevTab = activeTabRef.current;
       if (nextTab === prevTab) return;
+      if (pushHistory) {
+        const hist = tabHistoryRef.current;
+        if (hist[hist.length - 1] !== prevTab) {
+          hist.push(prevTab);
+          if (hist.length > 12) hist.shift();
+        }
+      }
       setPaketCustomTrigger(0);
       setPengingatAddTrigger(0);
       const curIdx = mobileNavOrder.indexOf(prevTab);
@@ -166,6 +177,11 @@ export default function App() {
       setActiveTab(nextTab);
     },
     [mobileNavOrder]
+  );
+
+  const selectTab = useCallback(
+    (nextTab: ActiveTab) => navigateToTab(nextTab, true),
+    [navigateToTab]
   );
 
   useEffect(() => {
@@ -287,10 +303,7 @@ export default function App() {
 
     const syncStatusBarContrast = (appIsDark: boolean) => {
       if (!Capacitor.isNativePlatform()) return;
-      const darkScreenActive =
-        appIsDark ||
-        showDirectScanner ||
-        (!isBooting && Boolean(meta?.onboardingCompleted) && isLocked && Boolean(meta?.settings.pinEnabled));
+      const darkScreenActive = appIsDark || showDirectScanner;
       SystemBars.setStyle({
         bar: SystemBarType.StatusBar,
         style: darkScreenActive ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
@@ -306,14 +319,7 @@ export default function App() {
     applyTheme();
     media.addEventListener('change', applyTheme);
     return () => media.removeEventListener('change', applyTheme);
-  }, [
-    isBooting,
-    isLocked,
-    meta?.onboardingCompleted,
-    meta?.settings.pinEnabled,
-    meta?.settings.theme,
-    showDirectScanner,
-  ]);
+  }, [meta?.settings.theme, showDirectScanner]);
 
   const [systemLang, setSystemLang] = useState<AppLanguage>(() => resolveSystemLanguage());
 
@@ -419,12 +425,123 @@ export default function App() {
     if (pref === 'id') return 'id';
     return systemLang;
   }, [meta?.settings.language, systemLang]);
+  const langRef = useRef<AppLanguage>(lang);
+  langRef.current = lang;
+  const isLockedRef = useRef(isLocked);
+  isLockedRef.current = isLocked;
   const vaultKeyRef = useRef(vaultKey);
   vaultKeyRef.current = vaultKey;
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const documentsRef = useRef(documents);
   documentsRef.current = documents;
+
+  // Register app-level overlays with LIFO back-button stack
+  useBackHandler(showBrankasMenu, () => setShowBrankasMenu(false));
+  useBackHandler(showAllTools, () => setShowAllTools(false));
+  useBackHandler(Boolean(activeTool), () => setActiveTool(null));
+  useBackHandler(Boolean(pdfStudioTool), () => setPdfStudioTool(null));
+  useBackHandler(showSearch, () => setShowSearch(false));
+  useBackHandler(showTrashModal, () => setShowTrashModal(false));
+  useBackHandler(showAddDoc, () => {
+    setShowAddDoc(false);
+    setInitialImportFiles(null);
+    setInitialScanResult(null);
+  });
+  useBackHandler(showDirectScanner, () => setShowDirectScanner(false));
+  useBackHandler(Boolean(previewDoc), () => setPreviewDoc(null));
+  useBackHandler(showTour, () => setShowTour(false));
+  useBackHandler(Boolean(availableUpdate), () => setAvailableUpdate(null));
+
+  // Hardware Back / Swipe-Back handler (Android Capacitor + Web/PWA popstate)
+  useEffect(() => {
+    const handleBackStep = (): boolean => {
+      // 1. Close topmost open modal, dialog, menu, scanner, or fullscreen viewer
+      if (dispatchBackHandler()) {
+        lastBackExitRef.current = 0;
+        return true;
+      }
+
+      // 2. If unlocked inside main app and not on Beranda, go back in tab history (or to Beranda)
+      const curMeta = metaRef.current;
+      const inMainApp = Boolean(curMeta?.onboardingCompleted) && (!isLockedRef.current || !curMeta?.settings.pinEnabled);
+      if (inMainApp && activeTabRef.current !== 'beranda') {
+        lastBackExitRef.current = 0;
+        let prevTab: ActiveTab | undefined;
+        while (tabHistoryRef.current.length > 0) {
+          const candidate = tabHistoryRef.current.pop();
+          if (candidate && candidate !== activeTabRef.current) {
+            prevTab = candidate;
+            break;
+          }
+        }
+        const target = prevTab || 'beranda';
+        if (target === 'beranda') {
+          tabHistoryRef.current = [];
+        }
+        navigateToTab(target, false);
+        return true;
+      }
+
+      // 3. Root screen: double-back within 2.2s to exit
+      const now = Date.now();
+      if (now - lastBackExitRef.current < 2200) {
+        return false; // Signal exit
+      }
+      lastBackExitRef.current = now;
+      notify(
+        langRef.current === 'id'
+          ? 'Tekan kembali sekali lagi untuk keluar'
+          : 'Press back again to exit'
+      );
+      return true;
+    };
+
+    if (Capacitor.isNativePlatform()) {
+      let handle: { remove: () => Promise<void> } | null = null;
+      let disposed = false;
+
+      CapacitorApp.addListener('backButton', () => {
+        const consumed = handleBackStep();
+        if (!consumed) {
+          void CapacitorApp.exitApp();
+        }
+      })
+        .then((h) => {
+          if (disposed) {
+            void h.remove();
+          } else {
+            handle = h;
+          }
+        })
+        .catch(() => {});
+
+      return () => {
+        disposed = true;
+        if (handle) {
+          void handle.remove();
+        }
+      };
+    }
+
+    // Web / PWA fallback using history guard state
+    let allowExit = false;
+    window.history.pushState({ brankasGuard: true }, '');
+    const onPopState = () => {
+      if (allowExit) return;
+      const consumed = handleBackStep();
+      if (consumed) {
+        window.history.pushState({ brankasGuard: true }, '');
+      } else {
+        allowExit = true;
+        window.history.back();
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [navigateToTab, notify]);
 
   const updateMetaState = useCallback(async (nextMeta: VaultMetaRecord) => {
     setMeta(nextMeta);
@@ -656,6 +773,23 @@ export default function App() {
     </div>
   );
 
+  const toastNode = (
+    <ModalPortal>
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: -16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -16 }}
+            className="fixed top-[calc(var(--safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-[90] max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900 dark:bg-sky-600 text-white px-4 py-2.5 text-xs font-semibold shadow-xl text-center"
+          >
+            {toast}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </ModalPortal>
+  );
+
   if (isBooting || !meta) {
     return bootFallback;
   }
@@ -669,6 +803,7 @@ export default function App() {
           initialFullName={meta.profile.fullName}
           onComplete={handleCompleteOnboarding}
         />
+        {toastNode}
       </Suspense>
     );
   }
@@ -687,6 +822,7 @@ export default function App() {
           onBiometricUnlock={handleBiometricUnlock}
           onResetPinWithAnswer={handleResetPinWithAnswer}
         />
+        {toastNode}
       </Suspense>
     );
   }
@@ -1156,7 +1292,7 @@ export default function App() {
             onTouchStart={handleDockTouchStart}
             onTouchMove={handleDockTouchMove}
             onTouchEnd={handleDockTouchEnd}
-            className="pointer-events-auto w-full max-w-[430px] rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 px-1.5 py-1.5 flex items-center justify-between gap-1 shadow-xl overflow-visible touch-pan-y select-none"
+            className="pointer-events-auto w-full max-w-[430px] rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 px-1.5 py-1.5 flex items-center justify-between gap-0.5 shadow-xl overflow-visible touch-pan-y select-none"
           >
             {[
               { id: 'beranda' as ActiveTab, label: lang === 'id' ? 'Beranda' : 'Home', icon: Home },
@@ -1170,7 +1306,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[48px] px-0.5 py-1.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -1184,7 +1320,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
+                  <span className="relative z-10 text-[10px] font-semibold tracking-[-0.01em] leading-[1.35] whitespace-nowrap">
                     {item.label}
                   </span>
                 </button>
@@ -1197,7 +1333,7 @@ export default function App() {
               whileTap={{ scale: 0.92 }}
               onClick={() => setShowDirectScanner(true)}
               aria-label="Pindai atau tambah dokumen"
-              className="relative z-10 h-[62px] w-[62px] -mt-4 shrink-0 mx-1 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
+              className="relative z-10 h-[60px] w-[60px] -mt-4 shrink-0 mx-0.5 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
             >
               <ScanLine className="w-7 h-7" />
             </motion.button>
@@ -1214,7 +1350,7 @@ export default function App() {
                   type="button"
                   data-nav-tab={item.id}
                   onClick={() => selectTab(item.id)}
-                  className={`relative flex-1 min-w-0 min-h-[46px] px-1 py-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative flex-1 min-w-0 min-h-[48px] px-0.5 py-1.5 rounded-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active
                       ? 'text-white'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-sky-500/10'
@@ -1228,7 +1364,7 @@ export default function App() {
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
-                  <span className="relative z-10 text-[10px] font-semibold leading-none truncate max-w-full">
+                  <span className="relative z-10 text-[10px] font-semibold tracking-[-0.01em] leading-[1.35] whitespace-nowrap">
                     {item.label}
                   </span>
                 </button>
@@ -1520,18 +1656,7 @@ export default function App() {
       </Suspense>
 
       {/* Toast Notification */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            initial={{ opacity: 0, y: -16 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -16 }}
-            className="fixed top-[calc(var(--safe-top)+0.75rem)] left-1/2 -translate-x-1/2 z-[90] max-w-[calc(100vw-2rem)] rounded-2xl bg-slate-900 dark:bg-sky-600 text-white px-4 py-2.5 text-xs font-semibold shadow-xl"
-          >
-            {toast}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {toastNode}
     </div>
   );
 }

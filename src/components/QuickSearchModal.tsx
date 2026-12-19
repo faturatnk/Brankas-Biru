@@ -4,6 +4,7 @@ import { FileImage, FileText, Search, X } from 'lucide-react';
 import { AppLanguage, CATEGORY_LABELS, VaultDocument } from '../types/vault';
 import { downloadDocumentAsJPG, downloadDocumentAsPDF } from '../utils/exporter';
 import { ModalPortal } from './ModalPortal';
+import { SmartDocThumbnail } from './SmartDocThumbnail';
 
 interface QuickSearchModalProps {
   documents: VaultDocument[];
@@ -93,15 +94,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                 className="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2.5 sm:gap-3 rounded-2xl p-2.5 hover:bg-sky-500/10 cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
-                  <div className="h-12 w-12 rounded-xl bg-sky-50/90 dark:bg-slate-800/90 p-1 flex items-center justify-center shrink-0 border border-sky-200/60 dark:border-slate-700/50">
-                    <img
-                      src={doc.pages[0]}
-                      alt={doc.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="max-h-full max-w-full object-contain rounded-lg"
-                    />
-                  </div>
+                  <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="search" />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug break-words">
                       {doc.title}

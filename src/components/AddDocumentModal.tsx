@@ -8,6 +8,7 @@ import {
   FamilyMember,
   VaultDocument,
 } from '../types/vault';
+import { useBackHandler } from '../utils/backHandler';
 import { OCRReadResult, parseIndonesianDocMetadata, readDocumentOCR } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
 import { CamScannerModal } from './CamScannerModal';
@@ -47,6 +48,7 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
   const fileManagerInputRef = useRef<HTMLInputElement>(null);
 
   const [showScanner, setShowScanner] = useState(false);
+  useBackHandler(showScanner, () => setShowScanner(false));
   const [scanType, setScanType] = useState<'kartu' | 'dokumen' | 'buku'>('dokumen');
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DocCategory>('identitas');

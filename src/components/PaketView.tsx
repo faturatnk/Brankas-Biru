@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppLanguage, DocCategory, DocumentPackage, VaultDocument } from '../types/vault';
+import { useBackHandler } from '../utils/backHandler';
 import { mergeDocumentsToPDF } from '../utils/exporter';
 import { MascotSVG } from './MascotSVG';
 import { ModalPortal } from './ModalPortal';
@@ -48,6 +49,9 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
   const [showCustomModal, setShowCustomModal] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
   const [customItemsText, setCustomItemsText] = useState('KTP\nKartu Keluarga\nNPWP');
+
+  useBackHandler(Boolean(selectedPkg), () => setSelectedPkg(null));
+  useBackHandler(showCustomModal, () => setShowCustomModal(false));
 
   useEffect(() => {
     if (openCustomTrigger > 0) {

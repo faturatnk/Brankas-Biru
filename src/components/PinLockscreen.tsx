@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Delete, Fingerprint, HelpCircle, Lock, ShieldAlert, X } from 'lucide-react';
+import { useBackHandler } from '../utils/backHandler';
 import { getEmergencyDocsSnapshot } from '../utils/storage';
 
 interface PinLockscreenProps {
@@ -39,6 +40,9 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const [emergencyDocs, setEmergencyDocs] = useState<
     { id: string; title: string; docNumber: string; page: string }[]
   >([]);
+
+  useBackHandler(showEmergency, () => setShowEmergency(false));
+  useBackHandler(showResetModal, () => setShowResetModal(false));
 
   useEffect(() => {
     if (emergencyEnabled) {
@@ -125,7 +129,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const digits = ['1', '2', '3', '4', '5', '6', '7', '8', '9'];
 
   return (
-    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#082454] text-white px-4 sm:px-5 pt-[calc(var(--safe-top)+clamp(0.75rem,2.4dvh,1.75rem))] pb-[calc(var(--safe-bottom)+clamp(0.75rem,2.4dvh,1.75rem))]">
+    <div className="fixed inset-0 z-50 h-[100dvh] flex flex-col items-center justify-center overflow-hidden [@media(max-height:560px)]:overflow-y-auto bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 px-4 sm:px-5 pt-[calc(var(--safe-top)+clamp(0.75rem,2.4dvh,1.75rem))] pb-[calc(var(--safe-bottom)+clamp(0.75rem,2.4dvh,1.75rem))] transition-colors">
 
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 12 }}
@@ -133,12 +137,14 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
         transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 flex w-full max-w-sm flex-col items-center my-auto"
       >
-        <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-white/15 border border-white/25 shadow-lg">
-          <Lock className="h-5 w-5 sm:h-6 sm:w-6 text-sky-100" />
+        <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-2xl bg-sky-600/12 dark:bg-sky-400/15 border border-sky-500/25 dark:border-sky-400/25 shadow-sm">
+          <Lock className="h-5 w-5 sm:h-6 sm:w-6 text-sky-700 dark:text-sky-300" />
         </div>
 
-        <h1 className="mt-3 sm:mt-4 text-xl sm:text-2xl font-bold tracking-tight text-white">BrankasBiru</h1>
-        <p className="mt-1 text-xs sm:text-sm text-sky-100/80 text-center">
+        <h1 className="mt-3 sm:mt-4 text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
+          BrankasBiru
+        </h1>
+        <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 text-center">
           {lang === 'id'
             ? 'Masukkan 6-digit PIN untuk membuka brankas'
             : 'Enter 6-digit PIN to unlock vault'}
@@ -155,12 +161,15 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             return (
               <motion.div
                 key={idx}
-                animate={{
-                  scale: filled ? 1.15 : 1,
-                  backgroundColor: filled ? '#FFFFFF' : 'rgba(255,255,255,0.18)',
-                }}
+                animate={{ scale: filled ? 1.15 : 1 }}
                 transition={{ type: 'spring', stiffness: 420, damping: 25 }}
-                className="h-4 w-4 rounded-full border border-white/40"
+                className={`h-4 w-4 rounded-full border-2 transition-colors ${
+                  errorShake
+                    ? 'bg-rose-500 border-rose-500'
+                    : filled
+                    ? 'bg-sky-600 border-sky-600 dark:bg-sky-400 dark:border-sky-400 shadow-sm shadow-sky-500/40'
+                    : 'border-slate-300 dark:border-slate-600 bg-white/70 dark:bg-slate-900/40'
+                }`}
               />
             );
           })}
@@ -168,12 +177,12 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
 
         <div className="mt-2.5 min-h-[20px] text-center px-2">
           {errorText ? (
-            <span className="text-xs font-medium text-rose-300">{errorText}</span>
+            <span className="text-xs font-semibold text-rose-600 dark:text-rose-400">{errorText}</span>
           ) : isDefaultPin ? (
             <button
               type="button"
               onClick={() => submitPin('123456')}
-              className="text-xs text-sky-200/90 hover:text-white underline underline-offset-4 transition-colors tabular-nums"
+              className="text-xs font-medium text-sky-700 dark:text-sky-300 hover:text-sky-800 dark:hover:text-sky-200 underline underline-offset-4 transition-colors tabular-nums"
             >
               {lang === 'id'
                 ? 'PIN bawaan: 123456 (Ketuk untuk masuk cepat)'
@@ -185,52 +194,48 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
         {/* Native Lockscreen-Sized Numeric Keypad */}
         <div className="mt-[clamp(0.85rem,2.4dvh,1.5rem)] grid grid-cols-3 gap-x-5 gap-y-3.5 sm:gap-6">
           {digits.map((num) => (
-            <motion.button
+            <button
               key={num}
               type="button"
-              whileTap={{ scale: 0.9, backgroundColor: 'rgba(255,255,255,0.34)' }}
               onClick={() => handleDigit(num)}
-              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full bg-white/14 border border-white/20 text-[clamp(1.75rem,4.2dvh,2.2rem)] font-medium text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
+              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full softglass-elevated text-[clamp(1.75rem,4.2dvh,2.2rem)] font-medium text-slate-900 dark:text-white hover:bg-white dark:hover:bg-slate-800/90 active:scale-90 active:bg-sky-500/15 dark:active:bg-slate-700/80 transition-transform duration-75 select-none tabular-nums"
             >
               {num}
-            </motion.button>
+            </button>
           ))}
 
           {/* Bottom left: Biometric / Touch ID */}
           {biometricEnabled && isDefaultPin ? (
-            <motion.button
+            <button
               type="button"
-              whileTap={{ scale: 0.9 }}
               onClick={onBiometricUnlock}
               title={lang === 'id' ? 'Buka dengan Biometrik' : 'Biometric Unlock'}
-              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full bg-sky-400/20 border border-sky-300/35 text-sky-100 hover:bg-sky-400/30 transition-colors"
+              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full bg-sky-600/12 dark:bg-sky-400/20 border border-sky-500/30 dark:border-sky-300/35 text-sky-700 dark:text-sky-200 hover:bg-sky-600/20 dark:hover:bg-sky-400/30 active:scale-90 transition-transform duration-75"
             >
               <Fingerprint className="h-7 w-7 sm:h-8 sm:w-8" />
-            </motion.button>
+            </button>
           ) : (
             <div className="h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)]" />
           )}
 
           {/* 0 */}
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.9, backgroundColor: 'rgba(255,255,255,0.34)' }}
             onClick={() => handleDigit('0')}
-            className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] items-center justify-center rounded-full bg-white/14 border border-white/20 text-[clamp(1.75rem,4.2dvh,2.2rem)] font-medium text-white shadow-sm hover:bg-white/22 transition-colors select-none tabular-nums"
+            className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] items-center justify-center rounded-full softglass-elevated text-[clamp(1.75rem,4.2dvh,2.2rem)] font-medium text-slate-900 dark:text-white hover:bg-white dark:hover:bg-slate-800/90 active:scale-90 active:bg-sky-500/15 dark:active:bg-slate-700/80 transition-transform duration-75 select-none tabular-nums"
           >
             0
-          </motion.button>
+          </button>
 
           {/* Backspace */}
-          <motion.button
+          <button
             type="button"
-            whileTap={{ scale: 0.9 }}
             onClick={handleBackspace}
             aria-label="Hapus digit"
-            className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] items-center justify-center rounded-full text-white/85 hover:text-white hover:bg-white/10 transition-colors"
+            className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] items-center justify-center rounded-full text-slate-700 dark:text-slate-200 hover:bg-white/70 dark:hover:bg-slate-800/60 active:scale-90 transition-transform duration-75"
           >
             <Delete className="h-7 w-7" />
-          </motion.button>
+          </button>
         </div>
 
         {/* Bottom Actions: Reset PIN + Emergency Docs */}
@@ -243,9 +248,9 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
               setResetError('');
               setShowResetModal(true);
             }}
-            className="flex items-center gap-1.5 rounded-2xl bg-white/10 hover:bg-white/18 border border-white/15 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-sky-100 transition-colors"
+            className="flex items-center gap-1.5 rounded-2xl softglass hover:bg-white dark:hover:bg-slate-800/80 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-slate-700 dark:text-sky-100 transition-colors"
           >
-            <HelpCircle className="h-4 w-4 text-sky-300 shrink-0" />
+            <HelpCircle className="h-4 w-4 text-sky-600 dark:text-sky-300 shrink-0" />
             <span>{lang === 'id' ? 'Lupa / Reset PIN' : 'Forgot / Reset PIN'}</span>
           </button>
 
@@ -253,9 +258,9 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             <button
               type="button"
               onClick={() => setShowEmergency(true)}
-              className="flex items-center gap-1.5 rounded-2xl bg-white/12 hover:bg-white/20 border border-white/20 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-sky-100 transition-colors"
+              className="flex items-center gap-1.5 rounded-2xl softglass hover:bg-white dark:hover:bg-slate-800/80 px-3.5 py-2 min-h-[42px] text-xs font-semibold text-slate-700 dark:text-sky-100 transition-colors"
             >
-              <ShieldAlert className="h-4 w-4 text-sky-300 shrink-0" />
+              <ShieldAlert className="h-4 w-4 text-sky-600 dark:text-sky-300 shrink-0" />
               <span>{lang === 'id' ? 'Dokumen Darurat' : 'Emergency Docs'}</span>
             </button>
           )}
@@ -270,7 +275,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowResetModal(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 dark:bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
           >
             <motion.form
               initial={{ y: 24, opacity: 0, scale: 0.98 }}
@@ -278,29 +283,29 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
               exit={{ y: 24, opacity: 0, scale: 0.98 }}
               onClick={(e) => e.stopPropagation()}
               onSubmit={handleResetSubmit}
-              className="w-full max-w-md max-h-full rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
+              className="w-full max-w-md max-h-full rounded-3xl softglass-elevated text-slate-900 dark:text-white shadow-2xl flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/70 dark:border-slate-700/60">
                 <h2 className="text-base font-bold">
                   {lang === 'id' ? 'Verifikasi Reset PIN' : 'Verify PIN Reset'}
                 </h2>
                 <button
                   type="button"
                   onClick={() => setShowResetModal(false)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-white/10"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
 
               <div className="p-5 space-y-4 overflow-y-auto">
-                <div className="rounded-2xl bg-sky-500/15 border border-sky-400/25 p-3.5">
-                  <div className="text-[11px] font-semibold text-sky-300">
+                <div className="rounded-2xl bg-sky-500/10 dark:bg-sky-500/15 border border-sky-500/20 dark:border-sky-400/25 p-3.5">
+                  <div className="text-[11px] font-semibold text-sky-700 dark:text-sky-300">
                     {lang === 'id' ? 'Pertanyaan Keamanan Unik' : 'Unique Security Question'}
                   </div>
-                  <div className="mt-1 text-sm font-bold text-white">{securityQuestion}</div>
+                  <div className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{securityQuestion}</div>
                   {isDefaultSecurityAnswer && (
-                    <div className="mt-1.5 text-[11px] text-sky-200/80">
+                    <div className="mt-1.5 text-[11px] text-sky-700/80 dark:text-sky-200/80">
                       {lang === 'id'
                         ? 'Jawaban bawaan: bandung (dapat diubah di Pengaturan)'
                         : 'Default answer: bandung'}
@@ -309,7 +314,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {lang === 'id' ? 'Jawaban Anda' : 'Your Answer'}
                   </label>
                   <input
@@ -317,12 +322,12 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                     value={resetAnswer}
                     onChange={(e) => setResetAnswer(e.target.value)}
                     placeholder={lang === 'id' ? 'Ketik jawaban...' : 'Enter answer...'}
-                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/10 border border-white/20 text-sm text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-400"
+                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                     {lang === 'id' ? 'PIN Baru (6 Digit Angka)' : 'New 6-Digit PIN'}
                   </label>
                   <input
@@ -332,11 +337,13 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                     value={resetNewPin}
                     onChange={(e) => setResetNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="6 digit angka"
-                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/10 border border-white/20 text-sm text-white placeholder:text-slate-400 tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-400"
+                    className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/90 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white placeholder:text-slate-400 tabular-nums focus:outline-none focus:ring-2 focus:ring-sky-500"
                   />
                 </div>
 
-                {resetError && <p className="text-xs font-medium text-rose-300">{resetError}</p>}
+                {resetError && (
+                  <p className="text-xs font-semibold text-rose-600 dark:text-rose-400">{resetError}</p>
+                )}
 
                 <button
                   type="submit"
@@ -365,21 +372,21 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={() => setShowEmergency(false)}
-            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 dark:bg-slate-950/75 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
           >
             <motion.div
               initial={{ y: 24, opacity: 0, scale: 0.98 }}
               animate={{ y: 0, opacity: 1, scale: 1 }}
               exit={{ y: 24, opacity: 0, scale: 0.98 }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md max-h-full rounded-3xl bg-slate-900/95 border border-white/15 text-white shadow-2xl flex flex-col overflow-hidden"
+              className="w-full max-w-md max-h-full rounded-3xl softglass-elevated text-slate-900 dark:text-white shadow-2xl flex flex-col overflow-hidden"
             >
-              <div className="flex items-center justify-between px-5 py-4 border-b border-white/10">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200/70 dark:border-slate-700/60">
                 <div>
                   <h2 className="text-base font-bold">
                     {lang === 'id' ? 'Dokumen Darurat' : 'Emergency Documents'}
                   </h2>
-                  <p className="text-xs text-slate-300">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
                     {lang === 'id'
                       ? 'Mode baca cepat tanpa membuka seluruh brankas'
                       : 'Quick read-only mode'}
@@ -388,24 +395,27 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowEmergency(false)}
-                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-white/10"
+                  className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-full hover:bg-slate-200/70 dark:hover:bg-slate-800/70 text-slate-600 dark:text-slate-300"
                 >
                   <X className="h-5 w-5" />
                 </button>
               </div>
               <div className="p-4 space-y-4 overflow-y-auto">
                 {emergencyDocs.map((doc) => (
-                  <div key={doc.id} className="rounded-2xl bg-white/5 border border-white/10 p-3">
+                  <div
+                    key={doc.id}
+                    className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/60 p-3"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
                       <span className="min-w-0 flex-1 text-sm font-semibold leading-snug break-words">{doc.title}</span>
-                      <span className="text-xs text-sky-300 tabular-nums shrink-0 break-all">
+                      <span className="text-xs text-sky-700 dark:text-sky-300 tabular-nums shrink-0 break-all">
                         {doc.docNumber}
                       </span>
                     </div>
                     <img
                       src={doc.page}
                       alt={doc.title}
-                      className="w-full max-h-56 rounded-xl object-contain bg-white p-1"
+                      className="w-full max-h-56 rounded-xl object-contain bg-white p-1 border border-slate-200/60 dark:border-transparent"
                     />
                   </div>
                 ))}

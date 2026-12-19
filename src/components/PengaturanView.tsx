@@ -40,6 +40,7 @@ import {
   loadUpdateConfig,
   saveUpdateConfig,
 } from '../utils/appUpdater';
+import { useBackHandler } from '../utils/backHandler';
 import {
   decodeIndonesianNik,
   extractKtpProfileFromImage,
@@ -165,6 +166,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   const [showKtpRawDetail, setShowKtpRawDetail] = useState(false);
   const ktpFileInputRef = useRef<HTMLInputElement>(null);
   const ktpCameraInputRef = useRef<HTMLInputElement>(null);
+
+  useBackHandler(Boolean(modal), () => setModal(null));
+  useBackHandler(showKtpAutoOptions, () => setShowKtpAutoOptions(false));
+  useBackHandler(showKtpVaultPicker, () => setShowKtpVaultPicker(false));
 
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberRel, setNewMemberRel] = useState('Keluarga');

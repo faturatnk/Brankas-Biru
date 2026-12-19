@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
+  Crop,
   Droplets,
   FileImage,
   FileText,
+  Maximize2,
+  Minimize2,
   Pin,
   ScanText,
   ShieldAlert,
@@ -18,6 +21,8 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { AppLanguage, CATEGORY_LABELS, FamilyMember, VaultDocument } from '../types/vault';
+import { useBackHandler } from '../utils/backHandler';
+import { useDocPreview } from '../utils/docPreview';
 import { downloadDocumentAsJPG, downloadDocumentAsPDF } from '../utils/exporter';
 import { readDocumentOCR } from '../utils/ocrReader';
 import { ModalPortal } from './ModalPortal';
@@ -43,11 +48,24 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showOriginal, setShowOriginal] = useState(false);
   const [watermark, setWatermark] = useState('');
   const [showWatermarkInput, setShowWatermarkInput] = useState(false);
   const [showOcrDrawer, setShowOcrDrawer] = useState(false);
   const [isReadingOcr, setIsReadingOcr] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  const rawPageSrc = doc.pages[pageIdx] || doc.pages[0];
+  const preview = useDocPreview(rawPageSrc);
+  const activePageSrc = showOriginal ? rawPageSrc : preview.displaySrc || rawPageSrc;
+  const isLandscapeView = !showOriginal && preview.isLandscape;
+
+  useEffect(() => {
+    setShowOriginal(false);
+  }, [pageIdx]);
+
+  useBackHandler(isFullscreen, () => setIsFullscreen(false));
 
   const owner = members.find((m) => m.id === doc.ownerId)?.name || 'Utama';
 
@@ -107,8 +125,12 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/65 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4"
-        onClick={onClose}
+        className={`fixed inset-0 z-[70] flex items-center justify-center ${
+          isFullscreen
+            ? 'bg-slate-950/95 pt-[var(--safe-top)] pb-[var(--safe-bottom)] px-0'
+            : 'bg-slate-950/65 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4'
+        }`}
+        onClick={isFullscreen ? () => setIsFullscreen(false) : onClose}
       >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 16 }}
@@ -116,9 +138,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           exit={{ opacity: 0, scale: 0.95, y: 16 }}
           transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
           onClick={(e) => e.stopPropagation()}
-          className="w-full max-w-4xl max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden"
+          className={
+            isFullscreen
+              ? 'w-full h-full flex flex-col overflow-hidden bg-transparent'
+              : 'w-full max-w-4xl max-h-full rounded-3xl softglass-elevated flex flex-col overflow-hidden'
+          }
         >
         {/* Top Bar */}
+        {!isFullscreen && (
         <div className="flex items-start sm:items-center justify-between gap-2 px-4 sm:px-5 py-3.5 border-b border-slate-200/70 dark:border-slate-700/60 shrink-0">
           <div className="min-w-0 flex-1">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white leading-snug break-words">
@@ -139,13 +166,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={toggleFavorite}
               title={lang === 'id' ? 'Favorit' : 'Favorite'}
               aria-label={lang === 'id' ? 'Favorit' : 'Favorite'}
-              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors ${
+              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
                 doc.isFavorite
                   ? 'bg-amber-500 text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
@@ -157,7 +184,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               type="button"
               onClick={togglePin}
               title={lang === 'id' ? 'Sematkan ke Widget' : 'Pin to Widget'}
-              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors ${
+              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
                 doc.isPinnedWidget
                   ? 'bg-sky-600 text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
@@ -169,7 +196,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               type="button"
               onClick={toggleEmergency}
               title={lang === 'id' ? 'Dokumen Darurat' : 'Emergency Document'}
-              className={`min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl transition-colors ${
+              className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl transition-colors ${
                 doc.isEmergency
                   ? 'bg-amber-500 text-white'
                   : 'text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800'
@@ -184,7 +211,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 onClose();
               }}
               title={lang === 'id' ? 'Pindahkan ke Sampah' : 'Move to Trash'}
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-rose-600 hover:bg-rose-500/10 transition-colors"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-rose-600 hover:bg-rose-500/10 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
             </button>
@@ -192,23 +219,77 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label="Tutup"
-              className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800"
+              className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-slate-800"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
         </div>
+        )}
+
+        {/* Fullscreen Header */}
+        {isFullscreen && (
+          <div className="flex items-center justify-between gap-3 px-4 py-3 text-white shrink-0">
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-bold truncate">{doc.title}</div>
+              {doc.docNumber && (
+                <div className="text-[11px] text-white/70 tabular-nums truncate">
+                  {doc.docNumber}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen(false)}
+              aria-label={lang === 'id' ? 'Keluar layar penuh' : 'Exit fullscreen'}
+              className="min-h-[40px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors shrink-0"
+            >
+              <Minimize2 className="w-4 h-4" />
+              <span>{lang === 'id' ? 'Kembali' : 'Back'}</span>
+            </button>
+          </div>
+        )}
 
         {/* Main Canvas Viewport */}
-        <div className="relative flex-1 min-h-0 overflow-auto bg-slate-100/80 dark:bg-slate-950/60 p-3 sm:p-5 flex items-center justify-center">
+        <div
+          className={`relative flex-1 min-h-0 overflow-auto flex items-center justify-center ${
+            isFullscreen
+              ? 'p-2 sm:p-4 bg-transparent'
+              : 'p-3 sm:p-5 bg-slate-100/80 dark:bg-slate-950/60'
+          }`}
+        >
           <div
-            className="relative transition-transform duration-200 origin-center shadow-xl rounded-2xl overflow-hidden bg-white"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={
+              isFullscreen
+                ? lang === 'id'
+                  ? 'Ketuk untuk keluar layar penuh'
+                  : 'Tap to exit fullscreen'
+                : lang === 'id'
+                ? 'Ketuk untuk layar penuh'
+                : 'Tap for fullscreen'
+            }
+            className={`relative transition-transform duration-200 origin-center shadow-xl rounded-2xl overflow-hidden bg-white cursor-zoom-in ${
+              isFullscreen ? 'cursor-zoom-out' : ''
+            } ${
+              isLandscapeView
+                ? isFullscreen
+                  ? 'w-full max-w-5xl'
+                  : 'w-full max-w-3xl'
+                : ''
+            }`}
             style={{ transform: `scale(${zoom})` }}
           >
             <img
-              src={doc.pages[pageIdx] || doc.pages[0]}
+              src={activePageSrc}
               alt={`${doc.title} halaman ${pageIdx + 1}`}
-              className="max-h-[42dvh] sm:max-h-[52dvh] max-w-full w-auto object-contain select-none"
+              className={
+                isFullscreen
+                  ? 'max-h-[80dvh] max-w-full w-full object-contain select-none block mx-auto'
+                  : isLandscapeView
+                  ? 'max-h-[48dvh] sm:max-h-[56dvh] w-full max-w-full object-contain select-none block'
+                  : 'max-h-[44dvh] sm:max-h-[52dvh] max-w-full w-auto object-contain select-none block'
+              }
             />
             {watermark.trim() && (
               <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden">
@@ -218,15 +299,18 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               </div>
             )}
           </div>
-
-          {/* Floating Zoom & Page Controls */}
-          <div className="fixed bottom-28 sm:bottom-28 left-1/2 -translate-x-1/2 hidden" />
         </div>
 
         {/* Zoom & Metadata Bar */}
-        <div className="px-4 sm:px-5 py-2.5 bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/70 dark:border-slate-700/60 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div
+          className={`px-4 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            isFullscreen
+              ? 'bg-slate-900/80 text-white border-t border-white/10'
+              : 'bg-white/60 dark:bg-slate-900/60 border-t border-slate-200/70 dark:border-slate-700/60'
+          }`}
+        >
           <div className="flex items-center gap-2 min-w-0">
-            {doc.docNumber && (
+            {!isFullscreen && doc.docNumber && (
               <button
                 type="button"
                 onClick={handleCopyNumber}
@@ -240,16 +324,42 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 )}
               </button>
             )}
+            {preview.isTrimmed && (
+              <button
+                type="button"
+                onClick={() => setShowOriginal((v) => !v)}
+                className={`flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition-colors shrink-0 ${
+                  isFullscreen
+                    ? 'bg-white/15 hover:bg-white/25 text-white'
+                    : showOriginal
+                    ? 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                }`}
+              >
+                <Crop className="w-3.5 h-3.5" />
+                <span>
+                  {showOriginal
+                    ? lang === 'id'
+                      ? 'Pas Layar'
+                      : 'Fit'
+                    : lang === 'id'
+                    ? 'Asli'
+                    : 'Original'}
+                </span>
+              </button>
+            )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0 ml-auto">
             {doc.pages.length > 1 && (
-              <div className="flex items-center gap-1 mr-2">
+              <div className="flex items-center gap-1 mr-1.5">
                 <button
                   type="button"
                   disabled={pageIdx === 0}
                   onClick={() => setPageIdx((p) => Math.max(0, p - 1))}
-                  className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40"
+                  className={`h-8 w-8 rounded-lg flex items-center justify-center disabled:opacity-40 ${
+                    isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  }`}
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
@@ -260,7 +370,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   type="button"
                   disabled={pageIdx >= doc.pages.length - 1}
                   onClick={() => setPageIdx((p) => Math.min(doc.pages.length - 1, p + 1))}
-                  className="h-8 w-8 rounded-lg flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40"
+                  className={`h-8 w-8 rounded-lg flex items-center justify-center disabled:opacity-40 ${
+                    isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                  }`}
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>
@@ -271,7 +383,9 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               type="button"
               onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.2).toFixed(1)))}
               aria-label="Perkecil"
-              className="h-9 w-9 rounded-xl flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800"
+              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+                isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
             >
               <ZoomOut className="w-4 h-4" />
             </button>
@@ -280,16 +394,40 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(2.2, +(z + 0.2).toFixed(1)))}
+              onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(1)))}
               aria-label="Perbesar"
-              className="h-9 w-9 rounded-xl flex items-center justify-center hover:bg-slate-200/70 dark:hover:bg-slate-800"
+              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+                isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
+              }`}
             >
               <ZoomIn className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              title={
+                isFullscreen
+                  ? lang === 'id'
+                    ? 'Keluar layar penuh'
+                    : 'Exit fullscreen'
+                  : lang === 'id'
+                  ? 'Layar penuh'
+                  : 'Fullscreen'
+              }
+              aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+                isFullscreen
+                  ? 'bg-sky-600 text-white hover:bg-sky-500'
+                  : 'text-sky-700 dark:text-sky-300 hover:bg-sky-500/15'
+              }`}
+            >
+              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
           </div>
         </div>
 
         {/* Optional Watermark & Export Footer */}
+        {!isFullscreen && (
         <div className="p-3.5 sm:p-4 border-t border-slate-200/70 dark:border-slate-700/60 space-y-3 shrink-0 overflow-y-auto max-h-[34dvh]">
           {showWatermarkInput && (
             <div className="flex items-center gap-2">
@@ -428,6 +566,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             </button>
           </div>
         </div>
+        )}
         </motion.div>
       </motion.div>
     </ModalPortal>

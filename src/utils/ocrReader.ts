@@ -10,72 +10,148 @@ export interface OCRReadResult {
 }
 
 export function parseIndonesianDocMetadata(text: string): OCRReadResult {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const normalizedLines = text
+    .split(/\r?\n/)
+    .map((l) => l.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  const clean = normalizedLines.join(' ');
   const upper = clean.toUpperCase();
 
   let suggestedTitle: string | undefined;
   let suggestedCategory: DocCategory | undefined;
 
+  // Classify specific documents BEFORE broad words like PROVINSI / NIK
   if (
-    upper.includes('KARTU TANDA PENDUDUK') ||
-    upper.includes('NIK') ||
-    upper.includes('PROVINSI')
+    /KARTU\s+KELUARGA|NO\.?\s*KK\b|KEPALA\s+KELUARGA/.test(upper)
+  ) {
+    suggestedTitle = 'Kartu Keluarga (KK)';
+    suggestedCategory = 'keluarga';
+  } else if (
+    /KARTU\s+TANDA\s+PENDUDUK|\bE-?KTP\b/.test(upper) ||
+    (/\bN[I1l!][Kk]\b/.test(upper) &&
+      /(?:TEMPAT\s*\/?\s*TGL\s*LAHIR|BERLAKU\s+HINGGA|SEUMUR\s+HIDUP|JENIS\s+KELAMIN|KEWARGANEGARAAN)/.test(upper))
   ) {
     suggestedTitle = 'e-KTP';
     suggestedCategory = 'identitas';
-  } else if (upper.includes('KARTU KELUARGA')) {
-    suggestedTitle = 'Kartu Keluarga (KK)';
-    suggestedCategory = 'keluarga';
-  } else if (upper.includes('SURAT IZIN MENGEMUDI') || upper.includes('SIM')) {
-    suggestedTitle = 'SIM';
+  } else if (/SURAT\s+IZIN\s+MENGEMUDI|\bSIM\s+(?:A|B1|B2|C|D)\b|\bKORLANTAS\b/.test(upper)) {
+    const golMatch = upper.match(/\bSIM\s+(A|B1|B2|C|D)\b/);
+    suggestedTitle = golMatch ? `SIM ${golMatch[1]}` : 'SIM';
     suggestedCategory = 'kendaraan';
-  } else if (
-    upper.includes('IJAZAH') ||
-    upper.includes('SEKOLAH') ||
-    upper.includes('UNIVERSITAS')
-  ) {
-    suggestedTitle = 'Ijazah';
-    suggestedCategory = 'pendidikan';
-  } else if (upper.includes('AKTA KELAHIRAN') || upper.includes('CATATAN SIPIL')) {
-    suggestedTitle = 'Akta Kelahiran';
-    suggestedCategory = 'keluarga';
-  } else if (upper.includes('NPWP') || upper.includes('PAJAK')) {
-    suggestedTitle = 'NPWP';
-    suggestedCategory = 'keuangan';
-  } else if (
-    upper.includes('PASPOR') ||
-    upper.includes('PASSPORT') ||
-    upper.includes('IMIGRASI')
-  ) {
+  } else if (/STNK|BPKB|SURAT\s+TANDA\s+NOMOR\s+KENDARAAN|NOMOR\s+POLISI|TNKB/.test(upper)) {
+    suggestedTitle = upper.includes('BPKB') ? 'BPKB Kendaraan' : 'STNK Kendaraan';
+    suggestedCategory = 'kendaraan';
+  } else if (/PASPOR|PASSPORT|IMIGRASI/.test(upper)) {
     suggestedTitle = 'Paspor';
     suggestedCategory = 'identitas';
-  } else if (upper.includes('BPJS') || upper.includes('KESEHATAN')) {
-    suggestedTitle = 'Kartu BPJS';
+  } else if (/BPJS\s+KETENAGAKERJAAN|\bKPJ\b/.test(upper)) {
+    suggestedTitle = 'BPJS Ketenagakerjaan';
     suggestedCategory = 'kesehatan';
-  } else if (
-    upper.includes('STNK') ||
-    upper.includes('BPKB') ||
-    upper.includes('KENDARAAN')
-  ) {
-    suggestedTitle = 'STNK Kendaraan';
-    suggestedCategory = 'kendaraan';
+  } else if (/BPJS|KARTU\s+INDONESIA\s+SEHAT|\bJKN\b/.test(upper)) {
+    suggestedTitle = 'BPJS Kesehatan';
+    suggestedCategory = 'kesehatan';
+  } else if (/AKTA\s+KELAHIRAN|KUTIPAN\s+AKTA|CATATAN\s+SIPIL/.test(upper)) {
+    suggestedTitle = upper.includes('NIKAH') || upper.includes('PERKAWINAN')
+      ? 'Akta Perkawinan'
+      : 'Akta Kelahiran';
+    suggestedCategory = 'keluarga';
+  } else if (/BUKU\s+NIKAH|AKTA\s+NIKAH|KUTIPAN\s+AKTA\s+NIKAH/.test(upper)) {
+    suggestedTitle = 'Buku Nikah';
+    suggestedCategory = 'keluarga';
+  } else if (/TRANSKRIP\s+NILAI|DAFTAR\s+NILAI/.test(upper)) {
+    suggestedTitle = 'Transkrip Nilai';
+    suggestedCategory = 'pendidikan';
+  } else if (/IJAZAH|SURAT\s+TANDA\s+TAMAT\s+BELAJAR|\bSTTB\b|LULUS\s+DARI/.test(upper)) {
+    suggestedTitle = 'Ijazah';
+    suggestedCategory = 'pendidikan';
+  } else if (/SERTIFIKAT\s+HAK\s+MILIK|\bSHM\b|\bSHGB\b|AGRARIA|BPN\b/.test(upper)) {
+    suggestedTitle = 'Sertifikat Tanah';
+    suggestedCategory = 'properti';
+  } else if (/NPWP|POKOK\s+WAJIB\s+PAJAK|DIREKTORAT\s+JENDERAL\s+PAJAK/.test(upper)) {
+    suggestedTitle = 'NPWP';
+    suggestedCategory = 'keuangan';
+  } else if (/INVOICE|KWITANSI|FAKTUR|TAGIHAN|SLIP\s+GAJI/.test(upper)) {
+    suggestedTitle = upper.includes('SLIP GAJI')
+      ? 'Slip Gaji'
+      : upper.includes('KWITANSI')
+      ? 'Kwitansi'
+      : 'Invoice';
+    suggestedCategory = 'keuangan';
+  } else if (/SERTIFIKAT|PIAGAM|CERTIFICATE/.test(upper)) {
+    suggestedTitle = 'Sertifikat';
+    suggestedCategory = 'pendidikan';
+  } else if (/\bNIK\b/.test(upper)) {
+    suggestedTitle = 'e-KTP';
+    suggestedCategory = 'identitas';
   }
 
-  const nikMatch = clean.match(/\b\d{16}\b/);
+  // OCR-tolerant document number extraction
+  let suggestedNumber: string | undefined;
+
   const npwpMatch = clean.match(/\b\d{2}\.\d{3}\.\d{3}\.\d-\d{3}\.\d{3}\b/);
-  const simMatch = clean.match(/\b\d{4}-\d{4}-\d{6}\b/);
-  const genericNumMatch = clean.match(/\b[A-Z]{1,3}[- ]?\d{6,12}\b/);
+  const simMatch = clean.match(/\b\d{4}[-\s]\d{4}[-\s]\d{6}\b/);
+  const labeledIdMatch = clean.match(
+    /(?:NO\.?\s*KK|N[I1l!][Kk]|NPWP|NO\.?\s*PASPOR|NO\.?\s*PESERTA|NO\.?\s*SERI|NISN)\s*[:;.\-=]?\s*([0-9A-Z.\-/\s]{7,24})/i
+  );
 
-  const suggestedNumber =
-    nikMatch?.[0] || npwpMatch?.[0] || simMatch?.[0] || genericNumMatch?.[0];
+  if (npwpMatch) {
+    suggestedNumber = npwpMatch[0];
+  } else if (simMatch) {
+    suggestedNumber = simMatch[0].replace(/\s+/g, '-');
+  } else if (labeledIdMatch) {
+    const rawCandidate = labeledIdMatch[1].trim();
+    const digitsCandidate = normalizeOcrDigits(rawCandidate).replace(/\D/g, '');
+    if (digitsCandidate.length === 16) {
+      suggestedNumber = digitsCandidate;
+    } else if (digitsCandidate.length === 10 && /NISN/i.test(labeledIdMatch[0])) {
+      suggestedNumber = digitsCandidate;
+    } else {
+      const compact = rawCandidate.split(/\s{2,}/)[0].replace(/[,;:]+$/, '').trim();
+      if (compact.length >= 6 && /\d{4,}/.test(compact)) {
+        suggestedNumber = compact;
+      }
+    }
+  }
 
+  if (!suggestedNumber) {
+    const nikMatch = clean.match(/\b\d{16}\b/);
+    const passportMatch =
+      suggestedTitle === 'Paspor' ? upper.match(/\b[A-Z]\s?\d{7}\b/) : null;
+    const plateMatch =
+      suggestedTitle === 'STNK Kendaraan'
+        ? upper.match(/\b[A-Z]{1,2}\s+\d{1,4}\s+[A-Z]{1,3}\b/)
+        : null;
+    const genericNumMatch = clean.match(/\b[A-Z]{1,3}[- ]?\d{6,12}\b/);
+
+    suggestedNumber =
+      nikMatch?.[0] ||
+      passportMatch?.[0]?.replace(/\s+/g, '') ||
+      plateMatch?.[0] ||
+      genericNumMatch?.[0];
+  }
+
+  // Context-aware expiry date detection (avoid picking birth date or issue date!)
   let suggestedExpiry: string | undefined;
-  const isoMatch = clean.match(/\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
-  const dmyMatch = clean.match(/\b(0[1-9]|[12]\d|3[01])[-/](0[1-9]|1[0-2])[-/](20\d{2})\b/);
-  if (isoMatch) {
-    suggestedExpiry = isoMatch[0];
-  } else if (dmyMatch) {
-    suggestedExpiry = `${dmyMatch[3]}-${dmyMatch[2]}-${dmyMatch[1]}`;
+  const expiryCueRe =
+    /(?:BERLAKU\s*(?:S\/?D|S\.?D\.?|HINGGA|SAMPAI)|MASA\s+BERLAKU|VALID\s+(?:UNTIL|THRU)|EXP(?:IRY|IRES|\.)?|JATUH\s+TEMPO)/i;
+  for (let i = 0; i < normalizedLines.length; i++) {
+    const line = normalizedLines[i];
+    if (!expiryCueRe.test(line)) continue;
+    if (/SEUMUR\s+HIDUP/i.test(line)) {
+      suggestedExpiry = undefined;
+      break;
+    }
+    const found = parseIndoDateToIso(line).iso;
+    if (found) {
+      suggestedExpiry = found;
+      break;
+    }
+    if (i + 1 < normalizedLines.length) {
+      const nextFound = parseIndoDateToIso(normalizedLines[i + 1]).iso;
+      if (nextFound) {
+        suggestedExpiry = nextFound;
+        break;
+      }
+    }
   }
 
   return {
@@ -87,11 +163,27 @@ export function parseIndonesianDocMetadata(text: string): OCRReadResult {
   };
 }
 
+/**
+ * Computes average OCR word sharpness / quality metric to decide whether an
+ * orientation retry (90°/270°) is worthwhile.
+ */
+function scoreGeneralOcrOutput(text: string, confidence: number): number {
+  const words = text.trim().split(/\s+/).filter((w) => w.length >= 2);
+  const alphaNumChars = (text.match(/[A-Za-z0-9]/g) || []).length;
+  const meta = parseIndonesianDocMetadata(text);
+  const metaBonus = (meta.suggestedTitle ? 25 : 0) + (meta.suggestedNumber ? 20 : 0);
+  return confidence * 0.55 + Math.min(35, words.length * 1.4) + Math.min(20, alphaNumChars * 0.08) + metaBonus;
+}
+
 export async function readDocumentOCR(
   imageDataUrl: string,
   onProgress?: (pct: number) => void
 ): Promise<OCRReadResult> {
-  const preparedUrl = await buildCleanContrastDataUrl(imageDataUrl).catch(() => imageDataUrl);
+  const img = await loadImageElement(imageDataUrl).catch(() => null);
+  const preparedUrl = img
+    ? renderSmartGeneralOcrCanvas(img, 0, 1800)
+    : await buildCleanContrastDataUrl(imageDataUrl).catch(() => imageDataUrl);
+
   const worker = await createWorker('ind+eng', 1, {
     logger: (m) => {
       if (m.status === 'recognizing text' && onProgress) {
@@ -101,10 +193,31 @@ export async function readDocumentOCR(
   });
 
   try {
-    const {
-      data: { text },
-    } = await worker.recognize(preparedUrl);
-    return parseIndonesianDocMetadata(text);
+    await worker.setParameters({
+      tessedit_pageseg_mode: PSM.AUTO,
+      preserve_interword_spaces: '1',
+    });
+
+    const firstPass = await worker.recognize(preparedUrl);
+    let bestText = firstPass.data.text || '';
+    let bestScore = scoreGeneralOcrOutput(bestText, firstPass.data.confidence || 0);
+
+    // Smart orientation retry: if first pass produced very poor/garbled text, test 90° and 270°
+    if (img && bestScore < 42) {
+      for (const rot of [90, 270] as const) {
+        const rotatedUrl = renderSmartGeneralOcrCanvas(img, rot, 1600);
+        const retry = await worker.recognize(rotatedUrl);
+        const retryText = retry.data.text || '';
+        const retryScore = scoreGeneralOcrOutput(retryText, retry.data.confidence || 0);
+        if (retryScore > bestScore + 12) {
+          bestScore = retryScore;
+          bestText = retryText;
+        }
+        if (bestScore >= 68) break;
+      }
+    }
+
+    return parseIndonesianDocMetadata(bestText);
   } finally {
     await worker.terminate();
   }
@@ -823,12 +936,123 @@ function renderEnhancedKtpCanvas(
   return canvas.toDataURL('image/jpeg', 0.94);
 }
 
+/**
+ * Smart adaptive OCR preprocessor:
+ * - Automatically detects cyan/blue ID cards (e-KTP) to suppress guilloche pattern via red-heavy weighting.
+ * - Uses balanced Rec.601 luminance + integral-image shadow flattening for white/colored papers (KK, Ijazah, NPWP, STNK, Surat).
+ */
+function renderSmartGeneralOcrCanvas(
+  img: HTMLImageElement,
+  rotationDeg: 0 | 90 | 270 = 0,
+  targetMaxDim = 1800
+): string {
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  const swap = rotationDeg === 90 || rotationDeg === 270;
+  const baseW = swap ? srcH : srcW;
+  const baseH = swap ? srcW : srcH;
+
+  const maxDim = Math.max(baseW, baseH);
+  const scale = maxDim < targetMaxDim ? targetMaxDim / maxDim : Math.min(1, 2200 / maxDim);
+  const outW = Math.max(1, Math.round(baseW * scale));
+  const outH = Math.max(1, Math.round(baseH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = outW;
+  canvas.height = outH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img.src;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.save();
+  if (rotationDeg === 90) {
+    ctx.translate(outW, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(img, 0, 0, outH, outW);
+  } else if (rotationDeg === 270) {
+    ctx.translate(0, outH);
+    ctx.rotate(-Math.PI / 2);
+    ctx.drawImage(img, 0, 0, outH, outW);
+  } else {
+    ctx.drawImage(img, 0, 0, outW, outH);
+  }
+  ctx.restore();
+
+  const imgData = ctx.getImageData(0, 0, outW, outH);
+  const data = imgData.data;
+  const total = outW * outH;
+
+  // Detect whether this document has a dominant cyan/blue tint (like Indonesian e-KTP)
+  let blueSum = 0;
+  let redSum = 0;
+  const sampleStep = Math.max(1, Math.floor(total / 2500));
+  for (let p = 0; p < total; p += sampleStep) {
+    const o = p * 4;
+    redSum += data[o];
+    blueSum += data[o + 2];
+  }
+  const isBlueCard = blueSum > redSum * 1.14;
+
+  const lum = new Uint8ClampedArray(total);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    lum[p] = isBlueCard
+      ? Math.min(255, Math.round(0.7 * data[i] + 0.24 * data[i + 1] + 0.06 * data[i + 2]))
+      : Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+  }
+
+  // Fast integral image shadow removal + crisp ink stretching
+  const stride = outW + 1;
+  const integral = new Float64Array(stride * (outH + 1));
+  for (let y = 1; y <= outH; y++) {
+    let rowSum = 0;
+    const sOff = (y - 1) * outW;
+    const cOff = y * stride;
+    const pOff = (y - 1) * stride;
+    for (let x = 1; x <= outW; x++) {
+      rowSum += lum[sOff + (x - 1)];
+      integral[cOff + x] = integral[pOff + x] + rowSum;
+    }
+  }
+
+  const rad = Math.max(16, Math.round(Math.max(outW, outH) / 56));
+  const flattened = new Uint8ClampedArray(total);
+  for (let y = 0; y < outH; y++) {
+    const y1 = Math.max(0, y - rad);
+    const y2 = Math.min(outH - 1, y + rad);
+    const iY1 = y1 * stride;
+    const iY2 = (y2 + 1) * stride;
+    const rOff = y * outW;
+    for (let x = 0; x < outW; x++) {
+      const x1 = Math.max(0, x - rad);
+      const x2 = Math.min(outW - 1, x + rad);
+      const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+      const localMean =
+        (integral[iY2 + (x2 + 1)] - integral[iY1 + (x2 + 1)] - integral[iY2 + x1] + integral[iY1 + x1]) /
+        area;
+      const bg = Math.max(60, localMean);
+      const normalized = (lum[rOff + x] / bg) * 244;
+      // Softly boost contrast against clean white background while keeping anti-aliased edges for Tesseract
+      const contrasted =
+        normalized > 232 ? 255 : normalized < 85 ? normalized * 0.72 : ((normalized - 85) / 147) * 255;
+      flattened[rOff + x] = contrasted < 0 ? 0 : contrasted > 255 ? 255 : Math.round(contrasted);
+    }
+  }
+
+  const sharpened = applyUnsharpMask(flattened, outW, outH, 0.32);
+  for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+    const v = sharpened[p];
+    data[i] = v;
+    data[i + 1] = v;
+    data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+  ctx.putImageData(imgData, 0, 0);
+  return canvas.toDataURL('image/jpeg', 0.94);
+}
+
 async function buildCleanContrastDataUrl(imageDataUrl: string): Promise<string> {
   const img = await loadImageElement(imageDataUrl);
-  return renderEnhancedKtpCanvas(img, {
-    mode: 'clean-red',
-    targetMaxDim: 1600,
-  });
+  return renderSmartGeneralOcrCanvas(img, 0, 1800);
 }
 
 function scoreKtpProfile(p: KtpParsedProfile): number {
