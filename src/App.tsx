@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as CapacitorApp } from '@capacitor/app';
 import { Capacitor, SystemBars, SystemBarsStyle, SystemBarType } from '@capacitor/core';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react';
 import {
   Archive,
   Bell,
@@ -138,7 +138,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<AvailableAppUpdate | null>(null);
   const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
-  const navDragStartRef = useRef<{ x: number; y: number; lastTab: ActiveTab } | null>(null);
+  const navDragStartRef = useRef<{ x: number; y: number; lastTab: ActiveTab; lastMoveTs: number } | null>(null);
+  const updateCheckedSessionRef = useRef(false);
   const brankasMenuRef = useRef<HTMLDivElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const pdfInputRef = useRef<HTMLInputElement>(null);
@@ -241,7 +242,7 @@ export default function App() {
     (e: React.TouchEvent<HTMLDivElement>) => {
       const t = e.touches[0];
       if (!t) return;
-      navDragStartRef.current = { x: t.clientX, y: t.clientY, lastTab: activeTab };
+      navDragStartRef.current = { x: t.clientX, y: t.clientY, lastTab: activeTab, lastMoveTs: 0 };
     },
     [activeTab]
   );
@@ -251,7 +252,10 @@ export default function App() {
       const drag = navDragStartRef.current;
       const t = e.touches[0];
       if (!drag || !t) return;
-      if (Math.abs(t.clientX - drag.x) < 12) return;
+      if (Math.abs(t.clientX - drag.x) < 14) return;
+      const now = performance.now();
+      if (now - drag.lastMoveTs < 55) return;
+      drag.lastMoveTs = now;
       const el = document.elementFromPoint(t.clientX, t.clientY) as HTMLElement | null;
       const btn = el?.closest('[data-nav-tab]') as HTMLElement | null;
       const hitTab = btn?.dataset.navTab as ActiveTab | undefined;
@@ -329,9 +333,15 @@ export default function App() {
     return () => window.removeEventListener('languagechange', onLangChange);
   }, []);
 
-  // Auto-check for GitHub APK / PWA updates when unlocked and onboarding is done
+  // Auto-check for GitHub APK / PWA updates once per unlock session (never re-fires on meta edits)
+  const onboardingDone = Boolean(meta?.onboardingCompleted);
   useEffect(() => {
-    if (isLocked || !meta || !meta.onboardingCompleted) return;
+    if (isLocked) {
+      updateCheckedSessionRef.current = false;
+      return;
+    }
+    if (!onboardingDone || updateCheckedSessionRef.current) return;
+    updateCheckedSessionRef.current = true;
     let cancelled = false;
 
     const runUpdateCheck = async () => {
@@ -345,7 +355,7 @@ export default function App() {
 
     const timer = setTimeout(() => {
       void runUpdateCheck();
-    }, 1800);
+    }, 2200);
 
     const unsubSw = subscribePwaUpdateReady(() => {
       void runUpdateCheck();
@@ -356,7 +366,7 @@ export default function App() {
       clearTimeout(timer);
       unsubSw();
     };
-  }, [isLocked, meta]);
+  }, [isLocked, onboardingDone]);
 
   // Global Cmd+K / Ctrl+K shortcut for quick search
   useEffect(() => {
@@ -836,6 +846,7 @@ export default function App() {
   ];
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="min-h-screen bg-[#F2F6FC] dark:bg-[#070D19] text-slate-900 dark:text-slate-100 relative overflow-x-clip">
 
       <div className="relative z-10 flex min-h-screen max-w-7xl mx-auto">
@@ -1184,9 +1195,9 @@ export default function App() {
           >
             <motion.div
               key={activeTab}
-              initial={{ opacity: 0.92, x: tabDirection * 14 }}
+              initial={{ opacity: 0.96, x: tabDirection * 10 }}
               animate={{ opacity: 1, x: 0 }}
-              transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
+              transition={{ duration: 0.1, ease: [0.16, 1, 0.3, 1] }}
             >
               {activeTab === 'beranda' && (
                 <BerandaView
@@ -1292,7 +1303,7 @@ export default function App() {
             onTouchStart={handleDockTouchStart}
             onTouchMove={handleDockTouchMove}
             onTouchEnd={handleDockTouchEnd}
-            className="pointer-events-auto w-full max-w-[430px] rounded-full bg-white/85 dark:bg-slate-900/85 backdrop-blur-md border border-slate-200/80 dark:border-slate-700/60 px-1.5 py-1.5 flex items-center justify-between gap-0.5 shadow-xl overflow-visible touch-pan-y select-none"
+            className="pointer-events-auto w-full max-w-[430px] rounded-full bg-white/97 dark:bg-slate-900/97 border border-slate-200/90 dark:border-slate-700/70 px-1.5 py-1.5 flex items-center justify-between gap-0.5 shadow-lg overflow-visible touch-pan-y select-none"
           >
             {[
               { id: 'beranda' as ActiveTab, label: lang === 'id' ? 'Beranda' : 'Home', icon: Home },
@@ -1315,8 +1326,8 @@ export default function App() {
                   {active && (
                     <motion.span
                       layoutId="mobile-nav-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-full bg-sky-600 shadow-sm shadow-sky-600/30"
+                      transition={{ type: 'spring', stiffness: 620, damping: 42 }}
+                      className="absolute inset-0 rounded-full bg-sky-600 shadow-sm shadow-sky-600/25"
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
@@ -1328,15 +1339,14 @@ export default function App() {
             })}
 
             {/* Center Prominent Scan Button */}
-            <motion.button
+            <button
               type="button"
-              whileTap={{ scale: 0.92 }}
               onClick={() => setShowDirectScanner(true)}
               aria-label="Pindai atau tambah dokumen"
-              className="relative z-10 h-[60px] w-[60px] -mt-4 shrink-0 mx-0.5 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-xl shadow-sky-600/40 ring-4 ring-white/95 dark:ring-slate-900/95 flex items-center justify-center"
+              className="relative z-10 h-[60px] w-[60px] -mt-4 shrink-0 mx-0.5 rounded-full bg-gradient-to-br from-sky-500 via-sky-600 to-blue-700 text-white shadow-lg shadow-sky-600/35 ring-4 ring-white dark:ring-slate-900 flex items-center justify-center active:scale-92 transition-transform duration-100"
             >
               <ScanLine className="w-7 h-7" />
-            </motion.button>
+            </button>
 
             {[
               { id: 'paket' as ActiveTab, label: lang === 'id' ? 'Paket' : 'Bundles', icon: Archive },
@@ -1359,8 +1369,8 @@ export default function App() {
                   {active && (
                     <motion.span
                       layoutId="mobile-nav-pill"
-                      transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-                      className="absolute inset-0 rounded-full bg-sky-600 shadow-sm shadow-sky-600/30"
+                      transition={{ type: 'spring', stiffness: 620, damping: 42 }}
+                      className="absolute inset-0 rounded-full bg-sky-600 shadow-sm shadow-sky-600/25"
                     />
                   )}
                   <Icon className="relative z-10 w-[18px] h-[18px] shrink-0" />
@@ -1647,16 +1657,19 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* In-App Auto-Update Modal */}
-        <AppUpdateModal
-          update={availableUpdate}
-          lang={lang}
-          onClose={() => setAvailableUpdate(null)}
-        />
+        {/* In-App Auto-Update Modal (only load lazy chunk when update exists) */}
+        {availableUpdate && (
+          <AppUpdateModal
+            update={availableUpdate}
+            lang={lang}
+            onClose={() => setAvailableUpdate(null)}
+          />
+        )}
       </Suspense>
 
       {/* Toast Notification */}
       {toastNode}
     </div>
+    </MotionConfig>
   );
 }

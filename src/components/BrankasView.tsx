@@ -1,4 +1,4 @@
-import React, { useDeferredValue, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Eye,
   FileImage,
@@ -9,7 +9,6 @@ import {
   List,
   Pin,
   Plus,
-  Search,
   ShieldAlert,
   Star,
   Users,
@@ -64,8 +63,6 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
   onNotify,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState<BrankasCategoryFilter>('all');
-  const [query, setQuery] = useState('');
-  const deferredQuery = useDeferredValue(query);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
@@ -97,25 +94,14 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
   }, [members]);
 
   const filteredDocs = useMemo(() => {
-    const q = deferredQuery.trim().toLowerCase();
     return memberDocs
       .filter((d) => {
         if (selectedCategory === 'all') return true;
         if (selectedCategory === 'favorit') return Boolean(d.isFavorite);
         return d.category === selectedCategory;
       })
-      .filter((d) => {
-        if (!q) return true;
-        return (
-          d.title.toLowerCase().includes(q) ||
-          d.docNumber.toLowerCase().includes(q) ||
-          CATEGORY_LABELS[d.category][lang].toLowerCase().includes(q) ||
-          (d.notes || '').toLowerCase().includes(q) ||
-          (d.ocrText || '').toLowerCase().includes(q)
-        );
-      })
       .sort((a, b) => (b.updatedAt > a.updatedAt ? 1 : b.updatedAt < a.updatedAt ? -1 : 0));
-  }, [deferredQuery, lang, memberDocs, selectedCategory]);
+  }, [memberDocs, selectedCategory]);
 
   const categories: BrankasCategoryFilter[] = useMemo(
     () => [
@@ -177,22 +163,6 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
             <List className="w-4 h-4" />
           </button>
         </div>
-      </div>
-
-      {/* Inline Search */}
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={
-            lang === 'id'
-              ? 'Cari KTP, KK, nomor NIK, atau catatan...'
-              : 'Search documents, ID numbers, notes...'
-          }
-          className="w-full min-h-[44px] pl-10 pr-4 rounded-2xl softglass text-sm text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
-        />
       </div>
 
       {/* Instagram-Story Style Family Member Strip */}
@@ -310,7 +280,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-semibold transition-all whitespace-nowrap shrink-0 flex items-center gap-2 ${
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 ${
                 active
                   ? 'bg-sky-600 text-white shadow-sm shadow-sky-600/20'
                   : 'softglass text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
@@ -373,7 +343,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
               role="button"
               tabIndex={0}
               onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
-              className="softglass rounded-3xl overflow-hidden cursor-pointer hover:shadow-lg hover:shadow-sky-900/10 active:scale-[0.985] transition-all flex flex-col justify-between group [contain:layout_style_paint]"
+              className="cv-card softglass rounded-3xl overflow-hidden cursor-pointer active:scale-[0.985] transition-transform duration-100 flex flex-col justify-between group"
             >
               <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="card">
                 <button
@@ -485,7 +455,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
             <div
               key={doc.id}
               onClick={() => onPreviewDoc(doc)}
-              className="softglass rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors [contain:layout_style_paint]"
+              className="cv-row softglass rounded-2xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 transition-colors"
             >
               <div className="flex items-center gap-3 min-w-0 flex-1">
                 <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="list" />

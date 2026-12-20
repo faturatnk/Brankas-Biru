@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Check,
@@ -37,6 +37,18 @@ interface DocumentPreviewModalProps {
   onNotify: (msg: string) => void;
 }
 
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 4;
+
+interface Point2D {
+  x: number;
+  y: number;
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
 export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   doc,
   members,
@@ -48,6 +60,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState<Point2D>({ x: 0, y: 0 });
+  const [isInteracting, setIsInteracting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const [watermark, setWatermark] = useState('');
@@ -56,14 +70,275 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const [isReadingOcr, setIsReadingOcr] = useState(false);
   const [copied, setCopied] = useState(false);
 
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef(1);
+  const panRef = useRef<Point2D>({ x: 0, y: 0 });
+  const gestureRef = useRef<{
+    mode: 'none' | 'pan' | 'pinch';
+    startDist: number;
+    startZoom: number;
+    startMid: Point2D;
+    startPan: Point2D;
+    startTouch: Point2D;
+    moved: boolean;
+  }>({
+    mode: 'none',
+    startDist: 0,
+    startZoom: 1,
+    startMid: { x: 0, y: 0 },
+    startPan: { x: 0, y: 0 },
+    startTouch: { x: 0, y: 0 },
+    moved: false,
+  });
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const singleTapTimerRef = useRef<number | null>(null);
+  const suppressNextClickRef = useRef(false);
+
+  zoomRef.current = zoom;
+  panRef.current = pan;
+
   const rawPageSrc = doc.pages[pageIdx] || doc.pages[0];
-  const preview = useDocPreview(rawPageSrc);
+  const preview = useDocPreview(rawPageSrc, 'full');
   const activePageSrc = showOriginal ? rawPageSrc : preview.displaySrc || rawPageSrc;
   const isLandscapeView = !showOriginal && preview.isLandscape;
 
+  const clampPanForZoom = useCallback((nextPan: Point2D, nextZoom: number): Point2D => {
+    const vp = viewportRef.current;
+    const el = contentRef.current;
+    if (!vp || !el || nextZoom <= 1.01) {
+      return { x: 0, y: 0 };
+    }
+    const maxX = Math.max(0, (el.offsetWidth * nextZoom - vp.clientWidth) * 0.5 + 24);
+    const maxY = Math.max(0, (el.offsetHeight * nextZoom - vp.clientHeight) * 0.5 + 24);
+    return {
+      x: clampVal(nextPan.x, -maxX, maxX),
+      y: clampVal(nextPan.y, -maxY, maxY),
+    };
+  }, []);
+
+  const applyZoom = useCallback(
+    (nextZoom: number, nextPan?: Point2D) => {
+      const clampedZ = clampVal(nextZoom, MIN_ZOOM, MAX_ZOOM);
+      const clampedP = nextPan ? clampPanForZoom(nextPan, clampedZ) : clampPanForZoom(panRef.current, clampedZ);
+      zoomRef.current = clampedZ;
+      panRef.current = clampedP;
+      setZoom(clampedZ);
+      setPan(clampedP);
+    },
+    [clampPanForZoom]
+  );
+
+  const resetZoom = useCallback(() => {
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
   useEffect(() => {
     setShowOriginal(false);
-  }, [pageIdx]);
+    resetZoom();
+  }, [pageIdx, resetZoom]);
+
+  useEffect(() => {
+    resetZoom();
+  }, [isFullscreen, showOriginal, resetZoom]);
+
+  useEffect(() => {
+    return () => {
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Native non-passive touch & wheel listeners so pinch/zoom never triggers page scroll
+  useEffect(() => {
+    const vp = viewportRef.current;
+    if (!vp) return;
+
+    const getRelCenter = (clientX: number, clientY: number): Point2D => {
+      const rect = vp.getBoundingClientRect();
+      return {
+        x: clientX - (rect.left + rect.width / 2),
+        y: clientY - (rect.top + rect.height / 2),
+      };
+    };
+
+    const getTouchDist = (t1: Touch, t2: Touch) =>
+      Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    const getTouchMid = (t1: Touch, t2: Touch): Point2D =>
+      getRelCenter((t1.clientX + t2.clientX) / 2, (t1.clientY + t2.clientY) / 2);
+
+    const onTouchStart = (e: TouchEvent) => {
+      const g = gestureRef.current;
+      if (e.touches.length === 2) {
+        if (singleTapTimerRef.current) {
+          window.clearTimeout(singleTapTimerRef.current);
+          singleTapTimerRef.current = null;
+        }
+        g.mode = 'pinch';
+        g.startDist = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
+        g.startZoom = zoomRef.current;
+        g.startMid = getTouchMid(e.touches[0], e.touches[1]);
+        g.startPan = { ...panRef.current };
+        g.moved = true;
+        suppressNextClickRef.current = true;
+        setIsInteracting(true);
+      } else if (e.touches.length === 1) {
+        g.mode = 'pan';
+        g.startTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        g.startPan = { ...panRef.current };
+        g.moved = false;
+        suppressNextClickRef.current = false;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const g = gestureRef.current;
+      if (e.touches.length === 2 && g.mode === 'pinch') {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const mid = getTouchMid(e.touches[0], e.touches[1]);
+        const rawScale = g.startZoom * (dist / g.startDist);
+        const nextZoom = clampVal(rawScale, 0.85, MAX_ZOOM);
+        const ratio = nextZoom / g.startZoom;
+        const targetPan: Point2D = {
+          x: mid.x - ratio * (g.startMid.x - g.startPan.x),
+          y: mid.y - ratio * (g.startMid.y - g.startPan.y),
+        };
+        const clamped = nextZoom <= 1.01 ? { x: 0, y: 0 } : clampPanForZoom(targetPan, nextZoom);
+        zoomRef.current = nextZoom;
+        panRef.current = clamped;
+        setZoom(nextZoom);
+        setPan(clamped);
+      } else if (e.touches.length === 1 && g.mode === 'pan') {
+        const dx = e.touches[0].clientX - g.startTouch.x;
+        const dy = e.touches[0].clientY - g.startTouch.y;
+        if (Math.hypot(dx, dy) > 6) {
+          g.moved = true;
+          suppressNextClickRef.current = true;
+        }
+        if (zoomRef.current > 1.02) {
+          e.preventDefault();
+          setIsInteracting(true);
+          const nextPan = clampPanForZoom(
+            { x: g.startPan.x + dx, y: g.startPan.y + dy },
+            zoomRef.current
+          );
+          panRef.current = nextPan;
+          setPan(nextPan);
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const g = gestureRef.current;
+      if (e.touches.length === 1 && g.mode === 'pinch') {
+        // Smoothly transition from 2-finger pinch to 1-finger pan with zero jump
+        g.mode = 'pan';
+        g.startTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        g.startPan = { ...panRef.current };
+        g.moved = true;
+        return;
+      }
+
+      if (e.touches.length === 0) {
+        const wasMoved = g.moved;
+        const wasPinch = g.mode === 'pinch';
+        g.mode = 'none';
+        setIsInteracting(false);
+
+        if (zoomRef.current < MIN_ZOOM) {
+          resetZoom();
+        } else if (wasPinch) {
+          applyZoom(zoomRef.current, panRef.current);
+        }
+
+        // Detect double-tap to zoom/reset when lifting a stationary single finger
+        if (!wasMoved && !wasPinch && e.changedTouches.length === 1) {
+          const touch = e.changedTouches[0];
+          const now = Date.now();
+          const prev = lastTapRef.current;
+          const isDouble =
+            now - prev.time < 280 &&
+            Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < 36;
+
+          if (isDouble) {
+            if (singleTapTimerRef.current) {
+              window.clearTimeout(singleTapTimerRef.current);
+              singleTapTimerRef.current = null;
+            }
+            lastTapRef.current = { time: 0, x: 0, y: 0 };
+            suppressNextClickRef.current = true;
+            if (zoomRef.current > 1.05) {
+              resetZoom();
+            } else {
+              const targetZoom = 2.2;
+              const tapCenter = getRelCenter(touch.clientX, touch.clientY);
+              applyZoom(targetZoom, {
+                x: -tapCenter.x * (targetZoom - 1),
+                y: -tapCenter.y * (targetZoom - 1),
+              });
+            }
+          } else {
+            lastTapRef.current = { time: now, x: touch.clientX, y: touch.clientY };
+          }
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey || zoomRef.current > 1.02) {
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+        const nextZoom = clampVal(zoomRef.current * factor, MIN_ZOOM, MAX_ZOOM);
+        const rel = getRelCenter(e.clientX, e.clientY);
+        const ratio = nextZoom / zoomRef.current;
+        const targetPan =
+          nextZoom <= 1.01
+            ? { x: 0, y: 0 }
+            : {
+                x: rel.x - ratio * (rel.x - panRef.current.x),
+                y: rel.y - ratio * (rel.y - panRef.current.y),
+              };
+        applyZoom(nextZoom, targetPan);
+      }
+    };
+
+    vp.addEventListener('touchstart', onTouchStart, { passive: true });
+    vp.addEventListener('touchmove', onTouchMove, { passive: false });
+    vp.addEventListener('touchend', onTouchEnd, { passive: true });
+    vp.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    vp.addEventListener('wheel', onWheel, { passive: false });
+
+    return () => {
+      vp.removeEventListener('touchstart', onTouchStart);
+      vp.removeEventListener('touchmove', onTouchMove);
+      vp.removeEventListener('touchend', onTouchEnd);
+      vp.removeEventListener('touchcancel', onTouchEnd);
+      vp.removeEventListener('wheel', onWheel);
+    };
+  }, [applyZoom, clampPanForZoom, resetZoom]);
+
+  const handleViewportImageClick = () => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    if (zoomRef.current > 1.05) {
+      return;
+    }
+    if (singleTapTimerRef.current) {
+      window.clearTimeout(singleTapTimerRef.current);
+    }
+    singleTapTimerRef.current = window.setTimeout(() => {
+      singleTapTimerRef.current = null;
+      setIsFullscreen((v) => !v);
+    }, 240);
+  };
 
   useBackHandler(isFullscreen, () => setIsFullscreen(false));
 
@@ -250,27 +525,39 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </div>
         )}
 
-        {/* Main Canvas Viewport */}
+        {/* Main Canvas Viewport — supports pinch-to-zoom, pan, and double-tap */}
         <div
-          className={`relative flex-1 min-h-0 overflow-auto flex items-center justify-center ${
+          ref={viewportRef}
+          className={`relative flex-1 min-h-0 overflow-hidden flex items-center justify-center touch-none select-none ${
             isFullscreen
               ? 'p-2 sm:p-4 bg-transparent'
               : 'p-3 sm:p-5 bg-slate-100/80 dark:bg-slate-950/60'
           }`}
         >
           <div
-            onClick={() => setIsFullscreen((v) => !v)}
+            ref={contentRef}
+            onClick={handleViewportImageClick}
             title={
-              isFullscreen
+              zoom > 1.05
                 ? lang === 'id'
-                  ? 'Ketuk untuk keluar layar penuh'
-                  : 'Tap to exit fullscreen'
+                  ? 'Cubit untuk zoom atau geser gambar'
+                  : 'Pinch to zoom or drag to pan'
+                : isFullscreen
+                ? lang === 'id'
+                  ? 'Ketuk untuk keluar layar penuh · cubit untuk zoom'
+                  : 'Tap to exit fullscreen · pinch to zoom'
                 : lang === 'id'
-                ? 'Ketuk untuk layar penuh'
-                : 'Tap for fullscreen'
+                ? 'Ketuk untuk layar penuh · cubit untuk zoom'
+                : 'Tap for fullscreen · pinch to zoom'
             }
-            className={`relative transition-transform duration-200 origin-center shadow-xl rounded-2xl overflow-hidden bg-white cursor-zoom-in ${
-              isFullscreen ? 'cursor-zoom-out' : ''
+            className={`relative origin-center shadow-xl rounded-2xl overflow-hidden bg-white will-change-transform ${
+              isInteracting ? 'transition-none' : 'transition-transform duration-200 ease-out'
+            } ${
+              zoom > 1.05
+                ? 'cursor-grab active:cursor-grabbing'
+                : isFullscreen
+                ? 'cursor-zoom-out'
+                : 'cursor-zoom-in'
             } ${
               isLandscapeView
                 ? isFullscreen
@@ -278,17 +565,20 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                   : 'w-full max-w-3xl'
                 : ''
             }`}
-            style={{ transform: `scale(${zoom})` }}
+            style={{
+              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+            }}
           >
             <img
               src={activePageSrc}
               alt={`${doc.title} halaman ${pageIdx + 1}`}
+              draggable={false}
               className={
                 isFullscreen
-                  ? 'max-h-[80dvh] max-w-full w-full object-contain select-none block mx-auto'
+                  ? 'max-h-[80dvh] max-w-full w-full object-contain select-none block mx-auto pointer-events-none'
                   : isLandscapeView
-                  ? 'max-h-[48dvh] sm:max-h-[56dvh] w-full max-w-full object-contain select-none block'
-                  : 'max-h-[44dvh] sm:max-h-[52dvh] max-w-full w-auto object-contain select-none block'
+                  ? 'max-h-[48dvh] sm:max-h-[56dvh] w-full max-w-full object-contain select-none block pointer-events-none'
+                  : 'max-h-[44dvh] sm:max-h-[52dvh] max-w-full w-auto object-contain select-none block pointer-events-none'
               }
             />
             {watermark.trim() && (
@@ -381,22 +671,35 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(0.6, +(z - 0.2).toFixed(1)))}
+              disabled={zoom <= MIN_ZOOM}
+              onClick={() => applyZoom(+(zoom - 0.3).toFixed(2))}
               aria-label="Perkecil"
-              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+              className={`h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 ${
                 isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
             >
               <ZoomOut className="w-4 h-4" />
             </button>
-            <span className="text-xs w-10 text-center tabular-nums">
-              {Math.round(zoom * 100)}%
-            </span>
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.min(2.4, +(z + 0.2).toFixed(1)))}
+              onClick={resetZoom}
+              title={lang === 'id' ? 'Atur ulang zoom ke 100%' : 'Reset zoom to 100%'}
+              className={`text-xs min-w-[44px] h-8 rounded-lg text-center tabular-nums font-medium ${
+                zoom > 1.01
+                  ? isFullscreen
+                    ? 'bg-white/15 text-white hover:bg-white/25'
+                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                  : ''
+              }`}
+            >
+              {Math.round(zoom * 100)}%
+            </button>
+            <button
+              type="button"
+              disabled={zoom >= MAX_ZOOM}
+              onClick={() => applyZoom(+(zoom + 0.3).toFixed(2))}
               aria-label="Perbesar"
-              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+              className={`h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 ${
                 isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
               }`}
             >

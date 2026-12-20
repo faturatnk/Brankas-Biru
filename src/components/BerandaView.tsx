@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import { motion } from 'motion/react';
 import {
   Box,
   ChevronRight,
@@ -255,22 +254,21 @@ export const BerandaView: React.FC<BerandaViewProps> = React.memo(({
           ].map((tool) => {
             const Icon = tool.icon;
             return (
-              <motion.button
+              <button
                 key={tool.label}
                 type="button"
-                whileTap={{ scale: 0.94 }}
                 onClick={tool.onClick}
-                className="min-w-0 flex flex-col items-center gap-1.5 sm:gap-2 group"
+                className="min-w-0 flex flex-col items-center gap-1.5 sm:gap-2 group active:scale-[0.94] transition-transform duration-100"
               >
                 <div
-                  className={`h-12 w-12 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center transition-transform group-hover:-translate-y-0.5 ${tool.tint}`}
+                  className={`h-12 w-12 sm:h-16 sm:w-16 rounded-2xl flex items-center justify-center sm:group-hover:-translate-y-0.5 transition-transform duration-150 ${tool.tint}`}
                 >
                   <Icon className="w-5 h-5 sm:w-6 sm:h-6" />
                 </div>
                 <span className="w-full text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 text-center leading-tight break-words">
                   {tool.label}
                 </span>
-              </motion.button>
+              </button>
             );
           })}
         </div>
@@ -322,14 +320,13 @@ export const BerandaView: React.FC<BerandaViewProps> = React.memo(({
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {filteredRecent.map((doc) => (
-              <motion.div
+              <div
                 key={doc.id}
-                whileTap={{ scale: 0.99 }}
                 onClick={() => onPreviewDoc(doc)}
                 role="button"
                 tabIndex={0}
                 onKeyDown={(e) => e.key === 'Enter' && onPreviewDoc(doc)}
-                className="softglass rounded-3xl p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white/90 dark:hover:bg-slate-800/80 transition-all"
+                className="softglass rounded-3xl p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-white dark:hover:bg-slate-800/80 active:scale-[0.985] transition-transform duration-100"
               >
                 <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
                   <SmartDocThumbnail src={doc.pages[0]} alt={doc.title} variant="list" />
@@ -375,7 +372,7 @@ export const BerandaView: React.FC<BerandaViewProps> = React.memo(({
                     <FileImage className="w-4 h-4" />
                   </button>
                 </div>
-              </motion.div>
+              </div>
             ))}
           </div>
         )}
