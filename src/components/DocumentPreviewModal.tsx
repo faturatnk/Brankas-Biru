@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   Check,
@@ -60,8 +60,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 }) => {
   const [pageIdx, setPageIdx] = useState(0);
   const [zoom, setZoom] = useState(1);
-  const [pan, setPan] = useState<Point2D>({ x: 0, y: 0 });
-  const [isInteracting, setIsInteracting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showOriginal, setShowOriginal] = useState(false);
   const [watermark, setWatermark] = useState('');
@@ -70,11 +68,16 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const [isReadingOcr, setIsReadingOcr] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const viewportRef = useRef<HTMLDivElement>(null);
+  const [viewportEl, setViewportEl] = useState<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const zoomRef = useRef(1);
   const panRef = useRef<Point2D>({ x: 0, y: 0 });
+  const setViewportNode = useCallback((node: HTMLDivElement | null) => {
+    viewportRef.current = node;
+    setViewportEl(node);
+  }, []);
   const gestureRef = useRef<{
     mode: 'none' | 'pan' | 'pinch';
     startDist: number;
@@ -143,7 +146,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       panRef.current = clampedP;
       writeDomTransform(clampedZ, clampedP, false);
       setZoom(clampedZ);
-      setPan(clampedP);
     },
     [clampPanForZoom, writeDomTransform]
   );
@@ -153,8 +155,11 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     panRef.current = { x: 0, y: 0 };
     writeDomTransform(1, { x: 0, y: 0 }, false);
     setZoom(1);
-    setPan({ x: 0, y: 0 });
   }, [writeDomTransform]);
+
+  useLayoutEffect(() => {
+    writeDomTransform(zoomRef.current, panRef.current, true);
+  }, [viewportEl, writeDomTransform]);
 
   useEffect(() => {
     setShowOriginal(false);
@@ -183,10 +188,12 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   clampPanRef.current = clampPanForZoom;
   writeDomRef.current = writeDomTransform;
 
-  // Non-passive touchstart/touchmove/wheel listeners + direct DOM transforms for 60-120fps Android WebView pinch
+  // Non-passive touchstart/touchmove/wheel listeners + direct DOM transforms ONLY in fullscreen preview
   useEffect(() => {
-    const vp = viewportRef.current;
-    if (!vp) return;
+    const vp = viewportEl;
+    gestureRef.current.mode = 'none';
+    mouseDragRef.current.active = false;
+    if (!vp || !isFullscreen) return;
 
     const getRelCenter = (clientX: number, clientY: number): Point2D => {
       const rect = vp.getBoundingClientRect();
@@ -214,7 +221,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       g.startMid = getTouchMid(t1, t2);
       g.startPan = { ...panRef.current };
       g.moved = true;
-      setIsInteracting(true);
     };
 
     const onTouchStart = (e: TouchEvent) => {
@@ -222,6 +228,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       if (e.touches.length >= 2) {
         // Prevent Android WebView from hijacking the 2-finger pinch or emitting touchcancel
         e.preventDefault();
+        e.stopPropagation();
         beginPinch(e.touches[0], e.touches[1]);
       } else if (e.touches.length === 1) {
         g.mode = 'pan';
@@ -235,6 +242,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       const g = gestureRef.current;
       if (e.touches.length >= 2) {
         e.preventDefault();
+        e.stopPropagation();
         // Auto-initialize pinch if finger 2 arrived before touchstart switched mode
         if (g.mode !== 'pinch') {
           beginPinch(e.touches[0], e.touches[1]);
@@ -291,7 +299,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         const wasMoved = g.moved;
         const wasPinch = g.mode === 'pinch';
         g.mode = 'none';
-        setIsInteracting(false);
 
         if (wasPinch || wasMoved) {
           lastGestureEndRef.current = Date.now();
@@ -367,7 +374,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         startPan: { ...panRef.current },
         moved: false,
       };
-      setIsInteracting(true);
     };
 
     const onMouseMove = (e: MouseEvent) => {
@@ -388,7 +394,6 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       const m = mouseDragRef.current;
       if (!m.active) return;
       m.active = false;
-      setIsInteracting(false);
       if (m.moved) {
         lastGestureEndRef.current = Date.now();
         applyZoomRef.current(zoomRef.current, panRef.current);
@@ -414,9 +419,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       window.removeEventListener('mousemove', onMouseMove);
       window.removeEventListener('mouseup', onMouseUp);
     };
-  }, []);
+  }, [viewportEl, isFullscreen]);
 
   const handleViewportImageClick = () => {
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      return;
+    }
     if (Date.now() - lastGestureEndRef.current < 320) {
       return;
     }
@@ -429,7 +438,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     singleTapTimerRef.current = window.setTimeout(() => {
       singleTapTimerRef.current = null;
       if (Date.now() - lastGestureEndRef.current < 320 || zoomRef.current > 1.05) return;
-      setIsFullscreen((v) => !v);
+      setIsFullscreen(false);
     }, 240);
   };
 
@@ -619,13 +628,17 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
           </div>
         )}
 
-        {/* Main Canvas Viewport — supports pinch-to-zoom, pan, and double-tap */}
+        {/* Main Canvas Viewport — pinch-to-zoom, pan, and double-tap active ONLY in fullscreen */}
         <div
-          ref={viewportRef}
-          style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
-          className={`relative flex-1 min-h-0 overflow-hidden flex items-center justify-center touch-none select-none ${
+          ref={setViewportNode}
+          data-pinch-zoom-active={isFullscreen ? 'true' : undefined}
+          style={{
+            touchAction: isFullscreen ? 'none' : 'pan-x pan-y',
+            WebkitUserSelect: 'none',
+          }}
+          className={`relative flex-1 min-h-0 overflow-hidden flex items-center justify-center select-none ${
             isFullscreen
-              ? 'p-2 sm:p-4 bg-transparent'
+              ? 'touch-none p-2 sm:p-4 bg-transparent'
               : 'p-3 sm:p-5 bg-slate-100/80 dark:bg-slate-950/60'
           }`}
         >
@@ -633,25 +646,23 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             ref={contentRef}
             onClick={handleViewportImageClick}
             title={
-              zoom > 1.05
-                ? lang === 'id'
-                  ? 'Cubit untuk zoom atau geser gambar'
-                  : 'Pinch to zoom or drag to pan'
-                : isFullscreen
-                ? lang === 'id'
+              isFullscreen
+                ? zoom > 1.05
+                  ? lang === 'id'
+                    ? 'Cubit untuk zoom atau geser gambar'
+                    : 'Pinch to zoom or drag to pan'
+                  : lang === 'id'
                   ? 'Ketuk untuk keluar layar penuh · cubit untuk zoom'
                   : 'Tap to exit fullscreen · pinch to zoom'
                 : lang === 'id'
-                ? 'Ketuk untuk layar penuh · cubit untuk zoom'
-                : 'Tap for fullscreen · pinch to zoom'
+                ? 'Ketuk untuk layar penuh dan zoom'
+                : 'Tap for fullscreen and zoom'
             }
-            className={`relative origin-center shadow-xl rounded-2xl overflow-hidden bg-white will-change-transform ${
-              isInteracting ? 'transition-none' : 'transition-transform duration-180 ease-out'
-            } ${
-              zoom > 1.05
-                ? 'cursor-grab active:cursor-grabbing'
-                : isFullscreen
-                ? 'cursor-zoom-out'
+            className={`relative origin-center shadow-xl rounded-2xl overflow-hidden bg-white will-change-transform transition-transform duration-180 ease-out ${
+              isFullscreen
+                ? zoom > 1.05
+                  ? 'cursor-grab active:cursor-grabbing'
+                  : 'cursor-zoom-out'
                 : 'cursor-zoom-in'
             } ${
               isLandscapeView
@@ -661,8 +672,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 : ''
             }`}
             style={{
-              touchAction: 'none',
-              transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
+              touchAction: isFullscreen ? 'none' : 'pan-x pan-y',
             }}
           >
             <img
@@ -765,43 +775,39 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               </div>
             )}
 
-            <button
-              type="button"
-              disabled={zoom <= MIN_ZOOM}
-              onClick={() => applyZoom(+(zoom - 0.3).toFixed(2))}
-              aria-label="Perkecil"
-              className={`h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 ${
-                isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <button
-              ref={zoomLabelRef}
-              type="button"
-              onClick={resetZoom}
-              title={lang === 'id' ? 'Atur ulang zoom ke 100%' : 'Reset zoom to 100%'}
-              className={`text-xs min-w-[44px] h-8 rounded-lg text-center tabular-nums font-medium ${
-                zoom > 1.01
-                  ? isFullscreen
-                    ? 'bg-white/15 text-white hover:bg-white/25'
-                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
-                  : ''
-              }`}
-            >
-              {Math.round(zoom * 100)}%
-            </button>
-            <button
-              type="button"
-              disabled={zoom >= MAX_ZOOM}
-              onClick={() => applyZoom(+(zoom + 0.3).toFixed(2))}
-              aria-label="Perbesar"
-              className={`h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 ${
-                isFullscreen ? 'hover:bg-white/15' : 'hover:bg-slate-200/70 dark:hover:bg-slate-800'
-              }`}
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
+            {isFullscreen && (
+              <>
+                <button
+                  type="button"
+                  disabled={zoom <= MIN_ZOOM}
+                  onClick={() => applyZoom(+(zoom - 0.3).toFixed(2))}
+                  aria-label="Perkecil"
+                  className="h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 hover:bg-white/15"
+                >
+                  <ZoomOut className="w-4 h-4" />
+                </button>
+                <button
+                  ref={zoomLabelRef}
+                  type="button"
+                  onClick={resetZoom}
+                  title={lang === 'id' ? 'Atur ulang zoom ke 100%' : 'Reset zoom to 100%'}
+                  className={`text-xs min-w-[44px] h-8 rounded-lg text-center tabular-nums font-medium ${
+                    zoom > 1.01 ? 'bg-white/15 text-white hover:bg-white/25' : ''
+                  }`}
+                >
+                  {Math.round(zoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  disabled={zoom >= MAX_ZOOM}
+                  onClick={() => applyZoom(+(zoom + 0.3).toFixed(2))}
+                  aria-label="Perbesar"
+                  className="h-9 w-9 rounded-xl flex items-center justify-center disabled:opacity-40 hover:bg-white/15"
+                >
+                  <ZoomIn className="w-4 h-4" />
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => setIsFullscreen((v) => !v)}
@@ -811,17 +817,24 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                     ? 'Keluar layar penuh'
                     : 'Exit fullscreen'
                   : lang === 'id'
-                  ? 'Layar penuh'
-                  : 'Fullscreen'
+                  ? 'Layar penuh & zoom'
+                  : 'Fullscreen & zoom'
               }
               aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-              className={`h-9 w-9 rounded-xl flex items-center justify-center ${
+              className={`h-9 rounded-xl flex items-center justify-center gap-1.5 ${
                 isFullscreen
-                  ? 'bg-sky-600 text-white hover:bg-sky-500'
-                  : 'text-sky-700 dark:text-sky-300 hover:bg-sky-500/15'
+                  ? 'w-9 bg-sky-600 text-white hover:bg-sky-500'
+                  : 'px-3 bg-sky-500/12 text-sky-700 dark:text-sky-300 hover:bg-sky-500/20 text-xs font-semibold'
               }`}
             >
-              {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <>
+                  <Maximize2 className="w-4 h-4" />
+                  <span>{lang === 'id' ? 'Layar Penuh' : 'Fullscreen'}</span>
+                </>
+              )}
             </button>
           </div>
         </div>

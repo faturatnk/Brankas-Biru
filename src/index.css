@@ -14,7 +14,7 @@
   html {
     font-family: var(--font-sans);
     -webkit-tap-highlight-color: transparent;
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
     overscroll-behavior-y: contain;
   }
 
@@ -24,12 +24,13 @@
   input,
   select,
   textarea {
-    touch-action: manipulation;
+    touch-action: pan-x pan-y;
   }
 
   body {
     background-color: #F2F6FC;
     color: #0F172A;
+    touch-action: pan-x pan-y;
     transition: background-color 120ms ease-out, color 120ms ease-out;
   }
 
