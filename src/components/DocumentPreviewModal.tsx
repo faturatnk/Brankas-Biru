@@ -38,7 +38,7 @@ interface DocumentPreviewModalProps {
 }
 
 const MIN_ZOOM = 1;
-const MAX_ZOOM = 4;
+const MAX_ZOOM = 5;
 
 interface Point2D {
   x: number;
@@ -72,6 +72,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const zoomLabelRef = useRef<HTMLButtonElement>(null);
   const zoomRef = useRef(1);
   const panRef = useRef<Point2D>({ x: 0, y: 0 });
   const gestureRef = useRef<{
@@ -93,15 +94,30 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   });
   const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
   const singleTapTimerRef = useRef<number | null>(null);
-  const suppressNextClickRef = useRef(false);
-
-  zoomRef.current = zoom;
-  panRef.current = pan;
+  const lastGestureEndRef = useRef(0);
+  const mouseDragRef = useRef<{ active: boolean; startX: number; startY: number; startPan: Point2D; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startPan: { x: 0, y: 0 },
+    moved: false,
+  });
 
   const rawPageSrc = doc.pages[pageIdx] || doc.pages[0];
   const preview = useDocPreview(rawPageSrc, 'full');
   const activePageSrc = showOriginal ? rawPageSrc : preview.displaySrc || rawPageSrc;
   const isLandscapeView = !showOriginal && preview.isLandscape;
+
+  const writeDomTransform = useCallback((nextZoom: number, nextPan: Point2D, immediate: boolean) => {
+    const el = contentRef.current;
+    if (el) {
+      el.style.transition = immediate ? 'none' : 'transform 180ms ease-out';
+      el.style.transform = `translate3d(${nextPan.x.toFixed(1)}px, ${nextPan.y.toFixed(1)}px, 0) scale(${nextZoom.toFixed(4)})`;
+    }
+    if (zoomLabelRef.current) {
+      zoomLabelRef.current.textContent = `${Math.round(nextZoom * 100)}%`;
+    }
+  }, []);
 
   const clampPanForZoom = useCallback((nextPan: Point2D, nextZoom: number): Point2D => {
     const vp = viewportRef.current;
@@ -109,8 +125,8 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     if (!vp || !el || nextZoom <= 1.01) {
       return { x: 0, y: 0 };
     }
-    const maxX = Math.max(0, (el.offsetWidth * nextZoom - vp.clientWidth) * 0.5 + 24);
-    const maxY = Math.max(0, (el.offsetHeight * nextZoom - vp.clientHeight) * 0.5 + 24);
+    const maxX = Math.max(0, (el.offsetWidth * nextZoom - vp.clientWidth) * 0.5 + 32);
+    const maxY = Math.max(0, (el.offsetHeight * nextZoom - vp.clientHeight) * 0.5 + 32);
     return {
       x: clampVal(nextPan.x, -maxX, maxX),
       y: clampVal(nextPan.y, -maxY, maxY),
@@ -120,21 +136,25 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   const applyZoom = useCallback(
     (nextZoom: number, nextPan?: Point2D) => {
       const clampedZ = clampVal(nextZoom, MIN_ZOOM, MAX_ZOOM);
-      const clampedP = nextPan ? clampPanForZoom(nextPan, clampedZ) : clampPanForZoom(panRef.current, clampedZ);
+      const clampedP = nextPan
+        ? clampPanForZoom(nextPan, clampedZ)
+        : clampPanForZoom(panRef.current, clampedZ);
       zoomRef.current = clampedZ;
       panRef.current = clampedP;
+      writeDomTransform(clampedZ, clampedP, false);
       setZoom(clampedZ);
       setPan(clampedP);
     },
-    [clampPanForZoom]
+    [clampPanForZoom, writeDomTransform]
   );
 
   const resetZoom = useCallback(() => {
     zoomRef.current = 1;
     panRef.current = { x: 0, y: 0 };
+    writeDomTransform(1, { x: 0, y: 0 }, false);
     setZoom(1);
     setPan({ x: 0, y: 0 });
-  }, []);
+  }, [writeDomTransform]);
 
   useEffect(() => {
     setShowOriginal(false);
@@ -153,7 +173,17 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     };
   }, []);
 
-  // Native non-passive touch & wheel listeners so pinch/zoom never triggers page scroll
+  // Keep gesture callbacks fresh in refs so touch listeners never tear down mid-pinch
+  const applyZoomRef = useRef(applyZoom);
+  const resetZoomRef = useRef(resetZoom);
+  const clampPanRef = useRef(clampPanForZoom);
+  const writeDomRef = useRef(writeDomTransform);
+  applyZoomRef.current = applyZoom;
+  resetZoomRef.current = resetZoom;
+  clampPanRef.current = clampPanForZoom;
+  writeDomRef.current = writeDomTransform;
+
+  // Non-passive touchstart/touchmove/wheel listeners + direct DOM transforms for 60-120fps Android WebView pinch
   useEffect(() => {
     const vp = viewportRef.current;
     if (!vp) return;
@@ -172,76 +202,88 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     const getTouchMid = (t1: Touch, t2: Touch): Point2D =>
       getRelCenter((t1.clientX + t2.clientX) / 2, (t1.clientY + t2.clientY) / 2);
 
+    const beginPinch = (t1: Touch, t2: Touch) => {
+      const g = gestureRef.current;
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      g.mode = 'pinch';
+      g.startDist = Math.max(8, getTouchDist(t1, t2));
+      g.startZoom = zoomRef.current;
+      g.startMid = getTouchMid(t1, t2);
+      g.startPan = { ...panRef.current };
+      g.moved = true;
+      setIsInteracting(true);
+    };
+
     const onTouchStart = (e: TouchEvent) => {
       const g = gestureRef.current;
-      if (e.touches.length === 2) {
-        if (singleTapTimerRef.current) {
-          window.clearTimeout(singleTapTimerRef.current);
-          singleTapTimerRef.current = null;
-        }
-        g.mode = 'pinch';
-        g.startDist = Math.max(10, getTouchDist(e.touches[0], e.touches[1]));
-        g.startZoom = zoomRef.current;
-        g.startMid = getTouchMid(e.touches[0], e.touches[1]);
-        g.startPan = { ...panRef.current };
-        g.moved = true;
-        suppressNextClickRef.current = true;
-        setIsInteracting(true);
+      if (e.touches.length >= 2) {
+        // Prevent Android WebView from hijacking the 2-finger pinch or emitting touchcancel
+        e.preventDefault();
+        beginPinch(e.touches[0], e.touches[1]);
       } else if (e.touches.length === 1) {
         g.mode = 'pan';
         g.startTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
         g.startPan = { ...panRef.current };
         g.moved = false;
-        suppressNextClickRef.current = false;
       }
     };
 
     const onTouchMove = (e: TouchEvent) => {
       const g = gestureRef.current;
-      if (e.touches.length === 2 && g.mode === 'pinch') {
+      if (e.touches.length >= 2) {
         e.preventDefault();
+        // Auto-initialize pinch if finger 2 arrived before touchstart switched mode
+        if (g.mode !== 'pinch') {
+          beginPinch(e.touches[0], e.touches[1]);
+          return;
+        }
         const dist = getTouchDist(e.touches[0], e.touches[1]);
         const mid = getTouchMid(e.touches[0], e.touches[1]);
         const rawScale = g.startZoom * (dist / g.startDist);
-        const nextZoom = clampVal(rawScale, 0.85, MAX_ZOOM);
+        const nextZoom = clampVal(rawScale, 0.8, MAX_ZOOM);
         const ratio = nextZoom / g.startZoom;
         const targetPan: Point2D = {
           x: mid.x - ratio * (g.startMid.x - g.startPan.x),
           y: mid.y - ratio * (g.startMid.y - g.startPan.y),
         };
-        const clamped = nextZoom <= 1.01 ? { x: 0, y: 0 } : clampPanForZoom(targetPan, nextZoom);
+        const clamped = nextZoom <= 1.01 ? { x: 0, y: 0 } : clampPanRef.current(targetPan, nextZoom);
         zoomRef.current = nextZoom;
         panRef.current = clamped;
-        setZoom(nextZoom);
-        setPan(clamped);
+        writeDomRef.current(nextZoom, clamped, true);
       } else if (e.touches.length === 1 && g.mode === 'pan') {
         const dx = e.touches[0].clientX - g.startTouch.x;
         const dy = e.touches[0].clientY - g.startTouch.y;
         if (Math.hypot(dx, dy) > 6) {
           g.moved = true;
-          suppressNextClickRef.current = true;
         }
         if (zoomRef.current > 1.02) {
           e.preventDefault();
-          setIsInteracting(true);
-          const nextPan = clampPanForZoom(
+          const nextPan = clampPanRef.current(
             { x: g.startPan.x + dx, y: g.startPan.y + dy },
             zoomRef.current
           );
           panRef.current = nextPan;
-          setPan(nextPan);
+          writeDomRef.current(zoomRef.current, nextPan, true);
         }
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
       const g = gestureRef.current;
+      if (e.touches.length >= 2) {
+        beginPinch(e.touches[0], e.touches[1]);
+        return;
+      }
       if (e.touches.length === 1 && g.mode === 'pinch') {
-        // Smoothly transition from 2-finger pinch to 1-finger pan with zero jump
+        // Seamless 2-finger -> 1-finger handoff with zero jump
         g.mode = 'pan';
         g.startTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY };
         g.startPan = { ...panRef.current };
         g.moved = true;
+        lastGestureEndRef.current = Date.now();
         return;
       }
 
@@ -251,20 +293,28 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         g.mode = 'none';
         setIsInteracting(false);
 
-        if (zoomRef.current < MIN_ZOOM) {
-          resetZoom();
-        } else if (wasPinch) {
-          applyZoom(zoomRef.current, panRef.current);
+        if (wasPinch || wasMoved) {
+          lastGestureEndRef.current = Date.now();
         }
 
-        // Detect double-tap to zoom/reset when lifting a stationary single finger
-        if (!wasMoved && !wasPinch && e.changedTouches.length === 1) {
+        if (zoomRef.current < MIN_ZOOM) {
+          resetZoomRef.current();
+          return;
+        }
+
+        if (wasPinch || wasMoved) {
+          applyZoomRef.current(zoomRef.current, panRef.current);
+          return;
+        }
+
+        // Stationary single-finger lift: detect double-tap to zoom/reset
+        if (e.changedTouches.length === 1) {
           const touch = e.changedTouches[0];
           const now = Date.now();
           const prev = lastTapRef.current;
           const isDouble =
             now - prev.time < 280 &&
-            Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < 36;
+            Math.hypot(touch.clientX - prev.x, touch.clientY - prev.y) < 40;
 
           if (isDouble) {
             if (singleTapTimerRef.current) {
@@ -272,13 +322,13 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               singleTapTimerRef.current = null;
             }
             lastTapRef.current = { time: 0, x: 0, y: 0 };
-            suppressNextClickRef.current = true;
+            lastGestureEndRef.current = now;
             if (zoomRef.current > 1.05) {
-              resetZoom();
+              resetZoomRef.current();
             } else {
-              const targetZoom = 2.2;
+              const targetZoom = 2.4;
               const tapCenter = getRelCenter(touch.clientX, touch.clientY);
-              applyZoom(targetZoom, {
+              applyZoomRef.current(targetZoom, {
                 x: -tapCenter.x * (targetZoom - 1),
                 y: -tapCenter.y * (targetZoom - 1),
               });
@@ -304,15 +354,55 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 x: rel.x - ratio * (rel.x - panRef.current.x),
                 y: rel.y - ratio * (rel.y - panRef.current.y),
               };
-        applyZoom(nextZoom, targetPan);
+        applyZoomRef.current(nextZoom, targetPan);
       }
     };
 
-    vp.addEventListener('touchstart', onTouchStart, { passive: true });
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0 || zoomRef.current <= 1.02) return;
+      mouseDragRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        startPan: { ...panRef.current },
+        moved: false,
+      };
+      setIsInteracting(true);
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      const m = mouseDragRef.current;
+      if (!m.active) return;
+      const dx = e.clientX - m.startX;
+      const dy = e.clientY - m.startY;
+      if (Math.hypot(dx, dy) > 4) m.moved = true;
+      const nextPan = clampPanRef.current(
+        { x: m.startPan.x + dx, y: m.startPan.y + dy },
+        zoomRef.current
+      );
+      panRef.current = nextPan;
+      writeDomRef.current(zoomRef.current, nextPan, true);
+    };
+
+    const onMouseUp = () => {
+      const m = mouseDragRef.current;
+      if (!m.active) return;
+      m.active = false;
+      setIsInteracting(false);
+      if (m.moved) {
+        lastGestureEndRef.current = Date.now();
+        applyZoomRef.current(zoomRef.current, panRef.current);
+      }
+    };
+
+    vp.addEventListener('touchstart', onTouchStart, { passive: false });
     vp.addEventListener('touchmove', onTouchMove, { passive: false });
-    vp.addEventListener('touchend', onTouchEnd, { passive: true });
-    vp.addEventListener('touchcancel', onTouchEnd, { passive: true });
+    vp.addEventListener('touchend', onTouchEnd, { passive: false });
+    vp.addEventListener('touchcancel', onTouchEnd, { passive: false });
     vp.addEventListener('wheel', onWheel, { passive: false });
+    vp.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
 
     return () => {
       vp.removeEventListener('touchstart', onTouchStart);
@@ -320,12 +410,14 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
       vp.removeEventListener('touchend', onTouchEnd);
       vp.removeEventListener('touchcancel', onTouchEnd);
       vp.removeEventListener('wheel', onWheel);
+      vp.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
     };
-  }, [applyZoom, clampPanForZoom, resetZoom]);
+  }, []);
 
   const handleViewportImageClick = () => {
-    if (suppressNextClickRef.current) {
-      suppressNextClickRef.current = false;
+    if (Date.now() - lastGestureEndRef.current < 320) {
       return;
     }
     if (zoomRef.current > 1.05) {
@@ -336,6 +428,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
     }
     singleTapTimerRef.current = window.setTimeout(() => {
       singleTapTimerRef.current = null;
+      if (Date.now() - lastGestureEndRef.current < 320 || zoomRef.current > 1.05) return;
       setIsFullscreen((v) => !v);
     }, 240);
   };
@@ -405,6 +498,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             ? 'bg-slate-950/95 pt-[var(--safe-top)] pb-[var(--safe-bottom)] px-0'
             : 'bg-slate-950/65 pt-[calc(var(--safe-top)+0.75rem)] pb-[calc(var(--safe-bottom)+0.75rem)] px-3 sm:px-4'
         }`}
+        style={isFullscreen ? { touchAction: 'none' } : undefined}
         onClick={isFullscreen ? () => setIsFullscreen(false) : onClose}
       >
         <motion.div
@@ -528,6 +622,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
         {/* Main Canvas Viewport — supports pinch-to-zoom, pan, and double-tap */}
         <div
           ref={viewportRef}
+          style={{ touchAction: 'none', WebkitUserSelect: 'none' }}
           className={`relative flex-1 min-h-0 overflow-hidden flex items-center justify-center touch-none select-none ${
             isFullscreen
               ? 'p-2 sm:p-4 bg-transparent'
@@ -551,7 +646,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 : 'Tap for fullscreen · pinch to zoom'
             }
             className={`relative origin-center shadow-xl rounded-2xl overflow-hidden bg-white will-change-transform ${
-              isInteracting ? 'transition-none' : 'transition-transform duration-200 ease-out'
+              isInteracting ? 'transition-none' : 'transition-transform duration-180 ease-out'
             } ${
               zoom > 1.05
                 ? 'cursor-grab active:cursor-grabbing'
@@ -566,6 +661,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
                 : ''
             }`}
             style={{
+              touchAction: 'none',
               transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})`,
             }}
           >
@@ -681,6 +777,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
               <ZoomOut className="w-4 h-4" />
             </button>
             <button
+              ref={zoomLabelRef}
               type="button"
               onClick={resetZoom}
               title={lang === 'id' ? 'Atur ulang zoom ke 100%' : 'Reset zoom to 100%'}
