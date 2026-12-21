@@ -4,19 +4,27 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  Car,
   CheckCircle2,
   ChevronRight,
   Circle,
   Download,
   FlaskConical,
+  GraduationCap,
+  Heart,
   Home,
   Layers,
+  Plane,
   Plus,
+  ShieldCheck,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { AppLanguage, DocCategory, DocumentPackage, VaultDocument } from '../types/vault';
 import { useBackHandler } from '../utils/backHandler';
 import { mergeDocumentsToPDF } from '../utils/exporter';
+import { createStandardIndonesianPackages } from '../utils/standardPackages';
+import { CustomSelect } from './CustomSelect';
 import { MascotSVG } from './MascotSVG';
 import { ModalPortal } from './ModalPortal';
 
@@ -35,6 +43,11 @@ const ICON_MAP: Record<string, React.FC<{ className?: string }>> = {
   book: BookOpen,
   briefcase: Briefcase,
   home: Home,
+  graduation: GraduationCap,
+  plane: Plane,
+  heart: Heart,
+  car: Car,
+  shield: ShieldCheck,
 };
 
 export const PaketView: React.FC<PaketViewProps> = React.memo(({
@@ -61,6 +74,22 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
 
   const activeDocs = useMemo(() => documents.filter((d) => !d.deletedAt), [documents]);
   const activeDocIdSet = useMemo(() => new Set(activeDocs.map((d) => d.id)), [activeDocs]);
+  const missingStandardCount = useMemo(() => {
+    const existingIds = new Set(packages.map((p) => p.id));
+    return createStandardIndonesianPackages().filter((tpl) => !existingIds.has(tpl.id)).length;
+  }, [packages]);
+
+  const handleLoadStandardTemplates = () => {
+    const existingIds = new Set(packages.map((p) => p.id));
+    const missing = createStandardIndonesianPackages().filter((tpl) => !existingIds.has(tpl.id));
+    if (missing.length === 0) return;
+    onUpdatePackages([...packages, ...missing]);
+    onNotify(
+      lang === 'id'
+        ? `${missing.length} template standar Indonesia ditambahkan`
+        : `${missing.length} standard templates added`
+    );
+  };
 
   const countMatched = (pkg: DocumentPackage) =>
     pkg.requirements.filter((r) => r.docId && activeDocIdSet.has(r.docId)).length;
@@ -192,6 +221,33 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
             );
           })}
 
+          {missingStandardCount > 0 && (
+            <button
+              type="button"
+              onClick={handleLoadStandardTemplates}
+              className="w-full p-4 flex items-center justify-between gap-3 hover:bg-sky-500/8 transition-colors text-left"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-12 w-12 rounded-2xl bg-emerald-500/12 flex items-center justify-center text-emerald-700 dark:text-emerald-300 shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 dark:text-white">
+                    {lang === 'id'
+                      ? `Muat ${missingStandardCount} template standar Indonesia`
+                      : `Load ${missingStandardCount} standard templates`}
+                  </div>
+                  <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {lang === 'id'
+                      ? 'CPNS, PPPK, Kerja, Kuliah, PPDB, KPR, Paspor, Nikah, SIM/STNK & BPJS.'
+                      : 'Add complete Indonesian standard checklists.'}
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setShowCustomModal(true)}
@@ -275,20 +331,34 @@ export const PaketView: React.FC<PaketViewProps> = React.memo(({
                         </div>
                       </div>
 
-                      <select
+                      <CustomSelect
                         value={req.docId || ''}
-                        onChange={(e) => handleAssignDoc(selectedPkg.id, req.id, e.target.value)}
+                        onChange={(val) => handleAssignDoc(selectedPkg.id, req.id, val)}
+                        title={req.label}
+                        placeholder={
+                          lang === 'id' ? '-- Pilih berkas dari Brankas --' : '-- Pick from Vault --'
+                        }
+                        emptyText={
+                          lang === 'id'
+                            ? 'Belum ada berkas di Brankas. Tambahkan dokumen dulu.'
+                            : 'No documents in Vault yet.'
+                        }
+                        options={[
+                          {
+                            value: '',
+                            label:
+                              lang === 'id'
+                                ? '-- Pilih berkas dari Brankas --'
+                                : '-- Pick from Vault --',
+                          },
+                          ...activeDocs.map((d) => ({
+                            value: d.id,
+                            label: d.title,
+                            subLabel: d.docNumber || d.category,
+                          })),
+                        ]}
                         className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200"
-                      >
-                        <option value="">
-                          {lang === 'id' ? '-- Pilih berkas dari Brankas --' : '-- Pick from Vault --'}
-                        </option>
-                        {activeDocs.map((d) => (
-                          <option key={d.id} value={d.id}>
-                            {d.title} ({d.docNumber || d.category})
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                   );
                 })}

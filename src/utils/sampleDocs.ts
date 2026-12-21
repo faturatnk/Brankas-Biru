@@ -6,8 +6,9 @@ import {
   VaultSettings,
   WidgetConfig,
 } from '../types/vault';
+import { createStandardIndonesianPackages } from './standardPackages';
 
-// Clean empty initial state for fresh BrankasBiru installations (zero sample/demo data)
+// Clean empty initial state for fresh BrankasBiru installations (zero sample docs/profile/members; standard Indonesian checklists only)
 export function createInitialSeedData(): {
   profile: UserProfile;
   settings: VaultSettings;
@@ -72,6 +73,6 @@ export function createInitialSeedData(): {
     members: [],
     widgets,
     documents: [],
-    packages: [],
+    packages: createStandardIndonesianPackages(),
   };
 }

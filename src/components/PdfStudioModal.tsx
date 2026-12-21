@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppLanguage, FamilyMember, VaultDocument } from '../types/vault';
+import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
 import { readDocumentOCR } from '../utils/ocrReader';
 import {
@@ -952,44 +953,50 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         Orientasi
                       </label>
-                      <select
+                      <CustomSelect
                         value={jpgOrientation}
-                        onChange={(e) =>
-                          setJpgOrientation(e.target.value as 'auto' | 'portrait' | 'landscape')
+                        onChange={(val) =>
+                          setJpgOrientation(val as 'auto' | 'portrait' | 'landscape')
                         }
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                      >
-                        <option value="auto">Otomatis</option>
-                        <option value="portrait">Potret</option>
-                        <option value="landscape">Lanskap</option>
-                      </select>
+                        title="Orientasi Halaman"
+                        options={[
+                          { value: 'auto', label: 'Otomatis' },
+                          { value: 'portrait', label: 'Potret' },
+                          { value: 'landscape', label: 'Lanskap' },
+                        ]}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         Ukuran Halaman
                       </label>
-                      <select
+                      <CustomSelect
                         value={jpgPageSize}
-                        onChange={(e) => setJpgPageSize(e.target.value as 'a4' | 'fit')}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                      >
-                        <option value="a4">A4 Standar</option>
-                        <option value="fit">Pas Sesuai Gambar</option>
-                      </select>
+                        onChange={(val) => setJpgPageSize(val as 'a4' | 'fit')}
+                        title="Ukuran Halaman"
+                        options={[
+                          { value: 'a4', label: 'A4 Standar' },
+                          { value: 'fit', label: 'Pas Sesuai Gambar' },
+                        ]}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                      />
                     </div>
                     <div>
                       <label className="block text-[11px] font-semibold text-slate-500 mb-1">
                         Margin
                       </label>
-                      <select
-                        value={jpgMarginMm}
-                        onChange={(e) => setJpgMarginMm(Number(e.target.value) as 0 | 8 | 16)}
-                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                      >
-                        <option value={0}>Tanpa Margin</option>
-                        <option value={8}>Margin Kecil</option>
-                        <option value={16}>Margin Sedang</option>
-                      </select>
+                      <CustomSelect
+                        value={String(jpgMarginMm)}
+                        onChange={(val) => setJpgMarginMm(Number(val) as 0 | 8 | 16)}
+                        title="Margin Halaman"
+                        options={[
+                          { value: '0', label: 'Tanpa Margin' },
+                          { value: '8', label: 'Margin Kecil' },
+                          { value: '16', label: 'Margin Sedang' },
+                        ]}
+                        className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                      />
                     </div>
                   </div>
                 </div>
@@ -1329,19 +1336,21 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                       </label>
 
                       {addPageNumbers && (
-                        <select
+                        <CustomSelect
                           value={numberPosition}
-                          onChange={(e) =>
+                          onChange={(val) =>
                             setNumberPosition(
-                              e.target.value as 'bottom-center' | 'bottom-right' | 'top-right'
+                              val as 'bottom-center' | 'bottom-right' | 'top-right'
                             )
                           }
-                          className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
-                        >
-                          <option value="bottom-center">Posisi: Bawah Tengah</option>
-                          <option value="bottom-right">Posisi: Bawah Kanan</option>
-                          <option value="top-right">Posisi: Atas Kanan</option>
-                        </select>
+                          title="Posisi Nomor Halaman"
+                          options={[
+                            { value: 'bottom-center', label: 'Posisi: Bawah Tengah' },
+                            { value: 'bottom-right', label: 'Posisi: Bawah Kanan' },
+                            { value: 'top-right', label: 'Posisi: Atas Kanan' },
+                          ]}
+                          className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                        />
                       )}
 
                       <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700 space-y-2">

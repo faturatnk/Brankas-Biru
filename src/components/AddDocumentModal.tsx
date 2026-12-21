@@ -12,6 +12,7 @@ import { useBackHandler } from '../utils/backHandler';
 import { OCRReadResult, parseIndonesianDocMetadata, readDocumentOCR } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
 import { CamScannerModal } from './CamScannerModal';
+import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
 
 interface ScanCompletionPayload {
@@ -420,34 +421,39 @@ export const AddDocumentModal: React.FC<AddDocumentModalProps> = ({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   {lang === 'id' ? 'Kategori' : 'Category'}
                 </label>
-                <select
+                <CustomSelect
                   value={category}
-                  onChange={(e) => setCategory(e.target.value as DocCategory)}
-                  className="w-full min-h-[44px] px-3 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/40"
-                >
-                  {(Object.keys(CATEGORY_LABELS) as DocCategory[]).map((cat) => (
-                    <option key={cat} value={cat}>
-                      {CATEGORY_LABELS[cat][lang]}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(val) => setCategory(val as DocCategory)}
+                  title={lang === 'id' ? 'Pilih Kategori' : 'Select Category'}
+                  options={(Object.keys(CATEGORY_LABELS) as DocCategory[]).map((cat) => ({
+                    value: cat,
+                    label: CATEGORY_LABELS[cat][lang],
+                  }))}
+                  className="w-full min-h-[44px] px-3 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   {lang === 'id' ? 'Pemilik' : 'Owner'}
                 </label>
-                <select
+                <CustomSelect
                   value={ownerId}
-                  onChange={(e) => setOwnerId(e.target.value)}
-                  className="w-full min-h-[44px] px-3 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/40"
-                >
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setOwnerId}
+                  title={lang === 'id' ? 'Pilih Pemilik' : 'Select Owner'}
+                  placeholder={lang === 'id' ? 'Pilih pemilik' : 'Select owner'}
+                  emptyText={
+                    lang === 'id'
+                      ? 'Belum ada anggota keluarga.'
+                      : 'No family members yet.'
+                  }
+                  options={members.map((m) => ({
+                    value: m.id,
+                    label: m.name,
+                    subLabel: m.relation,
+                  }))}
+                  className="w-full min-h-[44px] px-3 rounded-2xl bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                />
               </div>
             </div>
 

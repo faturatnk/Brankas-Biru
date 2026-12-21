@@ -56,6 +56,7 @@ import {
 } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
 import { inspectBackupFileText, SECURITY_QUESTION_PRESETS } from '../utils/storage';
+import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -1238,20 +1239,19 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                       <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
                         Pendidikan Terakhir
                       </label>
-                      <select
+                      <CustomSelect
                         value={profileForm.lastEducation || ''}
-                        onChange={(e) =>
-                          setProfileForm({ ...profileForm, lastEducation: e.target.value })
+                        onChange={(val) =>
+                          setProfileForm({ ...profileForm, lastEducation: val })
                         }
-                        className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/85 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                      >
-                        <option value="">Pilih pendidikan terakhir...</option>
-                        {EDUCATION_OPTIONS.map((opt) => (
-                          <option key={opt} value={opt}>
-                            {opt}
-                          </option>
-                        ))}
-                      </select>
+                        title={lang === 'id' ? 'Pendidikan Terakhir' : 'Last Education'}
+                        placeholder="Pilih pendidikan terakhir..."
+                        options={[
+                          { value: '', label: 'Pilih pendidikan terakhir...' },
+                          ...EDUCATION_OPTIONS.map((opt) => ({ value: opt, label: opt })),
+                        ]}
+                        className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/85 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                      />
                     </div>
 
                     <button
@@ -1438,24 +1438,28 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                         ? 'Pertanyaan Unik Verifikasi Reset PIN'
                         : 'Unique Security Question for PIN Reset'}
                     </div>
-                    <select
+                    <CustomSelect
                       value={
                         SECURITY_QUESTION_PRESETS.includes(secQInput) ? secQInput : 'custom'
                       }
-                      onChange={(e) => {
-                        if (e.target.value !== 'custom') setSecQInput(e.target.value);
+                      onChange={(val) => {
+                        if (val !== 'custom') setSecQInput(val);
                       }}
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
-                    >
-                      {SECURITY_QUESTION_PRESETS.map((q) => (
-                        <option key={q} value={q}>
-                          {q}
-                        </option>
-                      ))}
-                      <option value="custom">
-                        {lang === 'id' ? 'Tulis pertanyaan sendiri...' : 'Custom question...'}
-                      </option>
-                    </select>
+                      title={
+                        lang === 'id'
+                          ? 'Pilih Pertanyaan Keamanan'
+                          : 'Select Security Question'
+                      }
+                      options={[
+                        ...SECURITY_QUESTION_PRESETS.map((q) => ({ value: q, label: q })),
+                        {
+                          value: 'custom',
+                          label:
+                            lang === 'id' ? 'Tulis pertanyaan sendiri...' : 'Custom question...',
+                        },
+                      ]}
+                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white"
+                    />
                     <input
                       type="text"
                       value={secQInput}

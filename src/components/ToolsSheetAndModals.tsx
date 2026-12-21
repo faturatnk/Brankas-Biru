@@ -37,6 +37,7 @@ import {
   mergeDocumentsToPDF,
 } from '../utils/exporter';
 import { PdfToolId } from '../utils/pdfStudio';
+import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
 import { PDF_TOOLS_CATALOG } from './PdfStudioModal';
 
@@ -500,17 +501,21 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   {lang === 'id' ? 'Pilih Dokumen' : 'Select Document'}
                 </label>
-                <select
+                <CustomSelect
                   value={compressDocId}
-                  onChange={(e) => setCompressDocId(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                >
-                  {activeDocs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.title} ({Math.round(d.fileSizeBytes / 1024)} KB)
-                    </option>
-                  ))}
-                </select>
+                  onChange={setCompressDocId}
+                  title={lang === 'id' ? 'Pilih Dokumen' : 'Select Document'}
+                  placeholder={lang === 'id' ? 'Pilih dokumen...' : 'Select document...'}
+                  emptyText={
+                    lang === 'id' ? 'Belum ada dokumen di Brankas.' : 'No documents yet.'
+                  }
+                  options={activeDocs.map((d) => ({
+                    value: d.id,
+                    label: d.title,
+                    subLabel: `${Math.round(d.fileSizeBytes / 1024)} KB`,
+                  }))}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -563,17 +568,21 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
                   {lang === 'id' ? 'Pilih Dokumen' : 'Select Document'}
                 </label>
-                <select
+                <CustomSelect
                   value={wmDocId}
-                  onChange={(e) => setWmDocId(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                >
-                  {activeDocs.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.title}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setWmDocId}
+                  title={lang === 'id' ? 'Pilih Dokumen' : 'Select Document'}
+                  placeholder={lang === 'id' ? 'Pilih dokumen...' : 'Select document...'}
+                  emptyText={
+                    lang === 'id' ? 'Belum ada dokumen di Brankas.' : 'No documents yet.'
+                  }
+                  options={activeDocs.map((d) => ({
+                    value: d.id,
+                    label: d.title,
+                    subLabel: d.docNumber || d.category,
+                  }))}
+                  className="w-full min-h-[44px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                />
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
@@ -934,16 +943,18 @@ export const ActiveToolModal: React.FC<ActiveToolModalProps> = ({
                     placeholder={lang === 'id' ? 'Nama lengkap / panggilan' : 'Member name'}
                     className="min-h-[42px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
                   />
-                  <select
+                  <CustomSelect
                     value={newMemberRel}
-                    onChange={(e) => setNewMemberRel(e.target.value)}
-                    className="min-h-[42px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm"
-                  >
-                    <option value="Pasangan">Pasangan</option>
-                    <option value="Anak">Anak</option>
-                    <option value="Orang Tua">Orang Tua</option>
-                    <option value="Keluarga">Keluarga</option>
-                  </select>
+                    onChange={setNewMemberRel}
+                    title={lang === 'id' ? 'Hubungan Keluarga' : 'Relation'}
+                    options={[
+                      { value: 'Pasangan', label: 'Pasangan' },
+                      { value: 'Anak', label: 'Anak' },
+                      { value: 'Orang Tua', label: 'Orang Tua' },
+                      { value: 'Keluarga', label: 'Keluarga' },
+                    ]}
+                    className="min-h-[42px] px-3.5 rounded-2xl bg-white/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm text-slate-900 dark:text-white"
+                  />
                 </div>
                 <button
                   type="button"
