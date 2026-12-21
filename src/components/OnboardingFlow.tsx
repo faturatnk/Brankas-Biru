@@ -7,9 +7,11 @@ import {
   Delete,
   FileCheck2,
   FileStack,
+  Fingerprint,
   FolderLock,
   IdCard,
   Lock,
+  ScanFace,
   ScanLine,
   ShieldAlert,
   ShieldCheck,
@@ -17,12 +19,14 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
+import { BiometricAvailability, checkBiometricAvailability } from '../utils/biometric';
 import { MascotSVG } from './MascotSVG';
 
 export interface OnboardingResult {
   nickname: string;
   fullName: string;
   customPin: string | null;
+  enableBiometric?: boolean;
 }
 
 interface OnboardingFlowProps {
@@ -78,8 +82,23 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState('');
+  const [bioInfo, setBioInfo] = useState<BiometricAvailability | null>(null);
+  const [enableBiometric, setEnableBiometric] = useState(false);
 
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (phase !== 'name' || !selectedPin) return;
+    let active = true;
+    checkBiometricAvailability()
+      .then((info) => {
+        if (active) setBioInfo(info);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [phase, selectedPin]);
 
   const slides: WelcomeSlide[] = useMemo(
     () =>
@@ -338,6 +357,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         nickname: cleanNick,
         fullName: fullName.trim(),
         customPin: selectedPin,
+        enableBiometric: Boolean(selectedPin && bioInfo?.available && enableBiometric),
       });
     } catch {
       setSubmitError(
@@ -891,6 +911,47 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                     </p>
                   </div>
                 </div>
+
+                {/* Optional Biometric Quick-Unlock Card */}
+                {selectedPin && bioInfo?.available && (
+                  <div className="softglass rounded-3xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="h-10 w-10 rounded-2xl bg-sky-500/12 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
+                        {/face|wajah/i.test(bioInfo.labelId) ? (
+                          <ScanFace className="w-5 h-5" />
+                        ) : (
+                          <Fingerprint className="w-5 h-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                          {lang === 'id'
+                            ? `Aktifkan ${bioInfo.labelId}`
+                            : `Enable ${bioInfo.labelEn}`}
+                        </div>
+                        <div className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 leading-snug">
+                          {lang === 'id'
+                            ? 'Buka brankas lebih cepat tanpa ketik PIN'
+                            : 'Unlock your vault faster without typing PIN'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setEnableBiometric((v) => !v)}
+                      aria-pressed={enableBiometric}
+                      className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 ${
+                        enableBiometric ? 'bg-sky-600' : 'bg-slate-300 dark:bg-slate-700'
+                      }`}
+                    >
+                      <div
+                        className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                          enableBiometric ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+                )}
 
                 {/* Security Summary Note */}
                 <div className="flex items-start gap-2 px-1 text-xs text-slate-600 dark:text-slate-300 leading-snug">

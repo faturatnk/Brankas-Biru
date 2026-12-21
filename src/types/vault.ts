@@ -104,6 +104,7 @@ export interface VaultSettings {
   language: LanguagePreference;
   pinEnabled: boolean;
   biometricEnabled: boolean;
+  biometricAutoPrompt?: boolean;
   autoLockMinutes: number;
   askScanType: boolean;
   smartCamera: boolean;

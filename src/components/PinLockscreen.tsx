@@ -1,24 +1,38 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'motion/react';
-import { Delete, Fingerprint, HelpCircle, Lock, ShieldAlert, X } from 'lucide-react';
+import { Delete, Fingerprint, HelpCircle, KeyRound, Loader2, Lock, ScanFace, ShieldAlert, X } from 'lucide-react';
+import { BiometricMethod } from '../utils/biometric';
 import { useBackHandler } from '../utils/backHandler';
 import { getEmergencyDocsSnapshot } from '../utils/storage';
+
+export interface BiometricUnlockUIResult {
+  ok: boolean;
+  cancelled?: boolean;
+  message?: string;
+}
 
 interface PinLockscreenProps {
   isDefaultPin: boolean;
   biometricEnabled: boolean;
+  biometricLabel?: string;
+  biometricMethod?: BiometricMethod;
+  biometricAutoPrompt?: boolean;
   emergencyEnabled: boolean;
   securityQuestion: string;
   isDefaultSecurityAnswer: boolean;
   lang: 'id' | 'en';
   onUnlockWithPin: (pin: string) => Promise<boolean>;
-  onBiometricUnlock: () => Promise<void>;
+  onBiometricUnlock: () => Promise<BiometricUnlockUIResult>;
   onResetPinWithAnswer: (answer: string, newPin: string) => Promise<boolean>;
 }
 
 export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   isDefaultPin,
   biometricEnabled,
+  biometricLabel,
+  biometricMethod,
+  biometricAutoPrompt = true,
   emergencyEnabled,
   securityQuestion,
   isDefaultSecurityAnswer,
@@ -31,6 +45,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const [errorShake, setErrorShake] = useState(false);
   const [errorText, setErrorText] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
+  const [isBioChecking, setIsBioChecking] = useState(false);
   const [showEmergency, setShowEmergency] = useState(false);
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetAnswer, setResetAnswer] = useState('');
@@ -40,9 +55,35 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   const [emergencyDocs, setEmergencyDocs] = useState<
     { id: string; title: string; docNumber: string; page: string }[]
   >([]);
+  const autoPromptedRef = useRef(false);
 
   useBackHandler(showEmergency, () => setShowEmergency(false));
   useBackHandler(showResetModal, () => setShowResetModal(false));
+
+  const triggerBiometric = useCallback(async () => {
+    if (!biometricEnabled || isBioChecking || isVerifying) return;
+    setIsBioChecking(true);
+    setErrorText('');
+    try {
+      const res = await onBiometricUnlock();
+      if (!res.ok && !res.cancelled && res.message) {
+        setErrorText(res.message);
+      }
+    } finally {
+      setIsBioChecking(false);
+    }
+  }, [biometricEnabled, isBioChecking, isVerifying, onBiometricUnlock]);
+
+  useEffect(() => {
+    if (!biometricEnabled || !biometricAutoPrompt || autoPromptedRef.current) return;
+    // Auto-trigger biometric dialog seamlessly on native Android without looping
+    if (!Capacitor.isNativePlatform()) return;
+    autoPromptedRef.current = true;
+    const timer = setTimeout(() => {
+      void triggerBiometric();
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [biometricAutoPrompt, biometricEnabled, triggerBiometric]);
 
   useEffect(() => {
     if (emergencyEnabled) {
@@ -204,15 +245,37 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             </button>
           ))}
 
-          {/* Bottom left: Biometric / Touch ID */}
-          {biometricEnabled && isDefaultPin ? (
+          {/* Bottom left: Cross-Device Biometric / Face ID / Touch ID / Windows Hello */}
+          {biometricEnabled ? (
             <button
               type="button"
-              onClick={onBiometricUnlock}
-              title={lang === 'id' ? 'Buka dengan Biometrik' : 'Biometric Unlock'}
-              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full bg-sky-600/12 dark:bg-sky-400/20 border border-sky-500/30 dark:border-sky-300/35 text-sky-700 dark:text-sky-200 hover:bg-sky-600/20 dark:hover:bg-sky-400/30 active:scale-90 transition-transform duration-75"
+              disabled={isBioChecking}
+              onClick={() => void triggerBiometric()}
+              aria-label={
+                biometricLabel
+                  ? `${lang === 'id' ? 'Buka dengan' : 'Unlock with'} ${biometricLabel}`
+                  : lang === 'id'
+                  ? 'Buka dengan Biometrik'
+                  : 'Biometric Unlock'
+              }
+              title={
+                biometricLabel
+                  ? `${lang === 'id' ? 'Buka dengan' : 'Unlock with'} ${biometricLabel}`
+                  : lang === 'id'
+                  ? 'Buka dengan Biometrik'
+                  : 'Biometric Unlock'
+              }
+              className="flex h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)] flex-col items-center justify-center rounded-full bg-sky-600/12 dark:bg-sky-400/20 border border-sky-500/35 dark:border-sky-300/40 text-sky-700 dark:text-sky-200 hover:bg-sky-600/20 dark:hover:bg-sky-400/30 active:scale-90 disabled:opacity-60 transition-transform duration-75"
             >
-              <Fingerprint className="h-7 w-7 sm:h-8 sm:w-8" />
+              {isBioChecking ? (
+                <Loader2 className="h-7 w-7 sm:h-8 sm:w-8 animate-spin" />
+              ) : /face|wajah/i.test(biometricLabel || '') ? (
+                <ScanFace className="h-7 w-7 sm:h-8 sm:w-8" />
+              ) : biometricMethod === 'webauthn-roaming' ? (
+                <KeyRound className="h-6 w-6 sm:h-7 sm:w-7" />
+              ) : (
+                <Fingerprint className="h-7 w-7 sm:h-8 sm:w-8" />
+              )}
             </button>
           ) : (
             <div className="h-[clamp(66px,9.2dvh,80px)] w-[clamp(66px,9.2dvh,80px)]" />

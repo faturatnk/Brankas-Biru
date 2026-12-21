@@ -17,6 +17,14 @@ import {
   hashPinVerifier,
   importMasterKey,
 } from './crypto';
+import {
+  authenticateDeviceBiometric,
+  BiometricActionResult,
+  BiometricEnrollmentRecord,
+  BiometricMethod,
+  clearNativeBiometricSecret,
+  enrollDeviceBiometric,
+} from './biometric';
 import { createInitialSeedData } from './sampleDocs';
 
 const DB_NAME = 'brankasbiru_vault_db';
@@ -43,6 +51,9 @@ export interface VaultMetaRecord {
   wrappedKeyByPin?: EncryptedPayload;
   wrappedKeyByRecovery?: EncryptedPayload;
   wrappedKeyLocal?: EncryptedPayload;
+  wrappedKeyByBiometric?: EncryptedPayload;
+  biometricSalt?: string;
+  biometric?: BiometricEnrollmentRecord;
   // Unique security question for PIN reset
   securityQuestion: string;
   recoverySalt: string;
@@ -186,6 +197,14 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
     }
     if (existing.hasPinConfigured === undefined) {
       existing.hasPinConfigured = Boolean(existing.pinHash);
+      dirty = true;
+    }
+    if (existing.settings.biometricEnabled && !existing.biometric) {
+      existing.settings.biometricEnabled = false;
+      dirty = true;
+    }
+    if (existing.settings.biometricAutoPrompt === undefined) {
+      existing.settings.biometricAutoPrompt = true;
       dirty = true;
     }
     if (!existing.securityQuestion) {
@@ -474,6 +493,9 @@ export async function togglePinProtection(
         ? {
             pinHash: '',
             wrappedKeyByPin: undefined,
+            wrappedKeyByBiometric: undefined,
+            biometricSalt: undefined,
+            biometric: undefined,
             hasPinConfigured: false,
             isDefaultPin: false,
           }
@@ -481,8 +503,12 @@ export async function togglePinProtection(
       settings: {
         ...meta.settings,
         pinEnabled: false,
+        ...(removePinCompletely ? { biometricEnabled: false } : {}),
       },
     };
+    if (removePinCompletely) {
+      await clearNativeBiometricSecret();
+    }
     await saveVaultMeta(nextMeta);
     return nextMeta;
   }
@@ -550,6 +576,209 @@ export async function resetPinWithSecurityAnswer(
   const documents = await decryptAllDocs(masterKey);
 
   return { key: masterKey, masterKeyB64, meta: newMeta, documents };
+}
+
+export async function enableVaultBiometric(opts: {
+  masterKeyB64: string;
+  meta: VaultMetaRecord;
+  lang: 'id' | 'en';
+  preferredMethod?: BiometricMethod;
+}): Promise<BiometricActionResult<VaultMetaRecord>> {
+  const { masterKeyB64, meta, lang, preferredMethod } = opts;
+  const enrollRes = await enrollDeviceBiometric({
+    masterKeyB64,
+    nickname: meta.profile.nickname,
+    lang,
+    preferredMethod,
+  });
+
+  if (!enrollRes.ok || !enrollRes.data) {
+    return {
+      ok: false,
+      cancelled: enrollRes.cancelled,
+      errorCode: enrollRes.errorCode,
+      message: enrollRes.message,
+    };
+  }
+
+  const { record, wrapSecret } = enrollRes.data;
+  let biometricSalt: string | undefined;
+  let wrappedKeyByBiometric: EncryptedPayload | undefined;
+
+  if (record.mode !== 'android-keystore') {
+    if (!wrapSecret) {
+      return {
+        ok: false,
+        errorCode: 'failed',
+        message:
+          lang === 'id'
+            ? 'Gagal menyiapkan kunci enkripsi biometrik.'
+            : 'Failed to prepare biometric encryption key.',
+      };
+    }
+    biometricSalt = generateSaltBase64();
+    const bioWrapKey = await deriveVaultKey(wrapSecret, biometricSalt);
+    wrappedKeyByBiometric = await encryptJSON({ masterKeyB64 }, bioWrapKey);
+  } else {
+    // Native Android stores masterKeyB64 encrypted inside hardware Android Keystore
+    biometricSalt = undefined;
+    wrappedKeyByBiometric = undefined;
+  }
+
+  const nextMeta: VaultMetaRecord = {
+    ...meta,
+    biometric: record,
+    biometricSalt,
+    wrappedKeyByBiometric,
+    settings: {
+      ...meta.settings,
+      biometricEnabled: true,
+      biometricAutoPrompt: meta.settings.biometricAutoPrompt ?? true,
+    },
+  };
+  await saveVaultMeta(nextMeta);
+  return { ok: true, data: nextMeta };
+}
+
+export async function disableVaultBiometric(meta: VaultMetaRecord): Promise<VaultMetaRecord> {
+  await clearNativeBiometricSecret();
+  const nextMeta: VaultMetaRecord = {
+    ...meta,
+    biometric: undefined,
+    biometricSalt: undefined,
+    wrappedKeyByBiometric: undefined,
+    settings: {
+      ...meta.settings,
+      biometricEnabled: false,
+    },
+  };
+  await saveVaultMeta(nextMeta);
+  return nextMeta;
+}
+
+export async function unlockVaultWithBiometric(lang: 'id' | 'en'): Promise<
+  BiometricActionResult<{
+    key: CryptoKey;
+    masterKeyB64: string;
+    meta: VaultMetaRecord;
+    documents: VaultDocument[];
+  }>
+> {
+  const meta = await ensureVaultInitialized();
+  if (!meta.settings.biometricEnabled || !meta.biometric) {
+    return {
+      ok: false,
+      errorCode: 'not_enrolled',
+      message:
+        lang === 'id'
+          ? 'Biometrik belum diaktifkan di perangkat ini. Masuk dengan PIN.'
+          : 'Biometrics not enabled on this device. Unlock with PIN.',
+    };
+  }
+
+  const authRes = await authenticateDeviceBiometric({
+    record: meta.biometric,
+    lang,
+    titleId: 'Buka BrankasBiru',
+    titleEn: 'Unlock BrankasBiru',
+    subtitleId: `Gunakan ${meta.biometric.label} untuk membuka brankas`,
+    subtitleEn: `Use ${meta.biometric.label} to unlock vault`,
+  });
+
+  if (!authRes.ok || !authRes.data) {
+    if (authRes.errorCode === 'key_invalidated') {
+      await disableVaultBiometric(meta);
+    }
+    return {
+      ok: false,
+      cancelled: authRes.cancelled,
+      errorCode: authRes.errorCode,
+      message: authRes.message,
+    };
+  }
+
+  try {
+    let masterKeyB64 = authRes.data.masterKeyB64 || '';
+    if (meta.biometric.mode !== 'android-keystore') {
+      if (!authRes.data.wrapSecret || !meta.biometricSalt || !meta.wrappedKeyByBiometric) {
+        await disableVaultBiometric(meta);
+        return {
+          ok: false,
+          errorCode: 'key_invalidated',
+          message:
+            lang === 'id'
+              ? 'Kunci biometrik tidak valid. Masuk dengan PIN lalu aktifkan ulang.'
+              : 'Biometric key invalid. Unlock with PIN and re-enable.',
+        };
+      }
+      const bioWrapKey = await deriveVaultKey(authRes.data.wrapSecret, meta.biometricSalt);
+      const unwrapped = await decryptJSON<{ masterKeyB64: string }>(
+        meta.wrappedKeyByBiometric,
+        bioWrapKey
+      );
+      masterKeyB64 = unwrapped.masterKeyB64;
+    }
+
+    if (!masterKeyB64) {
+      await disableVaultBiometric(meta);
+      return {
+        ok: false,
+        errorCode: 'key_invalidated',
+        message:
+          lang === 'id'
+            ? 'Kunci brankas tidak ditemukan. Masuk dengan PIN lalu aktifkan ulang.'
+            : 'Vault key missing. Unlock with PIN and re-enable.',
+      };
+    }
+
+    const masterKey = await importMasterKey(masterKeyB64);
+    const documents = await decryptAllDocs(masterKey);
+    return {
+      ok: true,
+      data: { key: masterKey, masterKeyB64, meta, documents },
+    };
+  } catch {
+    await disableVaultBiometric(meta);
+    return {
+      ok: false,
+      errorCode: 'key_invalidated',
+      message:
+        lang === 'id'
+          ? 'Gagal mendekripsi dengan biometrik. Masuk dengan PIN lalu aktifkan ulang.'
+          : 'Failed to decrypt with biometrics. Unlock with PIN and re-enable.',
+    };
+  }
+}
+
+export async function testVaultBiometric(
+  meta: VaultMetaRecord,
+  lang: 'id' | 'en'
+): Promise<BiometricActionResult<void>> {
+  if (!meta.biometric) {
+    return {
+      ok: false,
+      errorCode: 'not_enrolled',
+      message:
+        lang === 'id' ? 'Biometrik belum diaktifkan.' : 'Biometrics not enabled yet.',
+    };
+  }
+  const res = await authenticateDeviceBiometric({
+    record: meta.biometric,
+    lang,
+    titleId: 'Uji Biometrik BrankasBiru',
+    titleEn: 'Test BrankasBiru Biometrics',
+    subtitleId: `Konfirmasi ${meta.biometric.label} Anda berfungsi normal`,
+    subtitleEn: `Confirm your ${meta.biometric.label} works properly`,
+  });
+  if (!res.ok) {
+    return {
+      ok: false,
+      cancelled: res.cancelled,
+      errorCode: res.errorCode,
+      message: res.message,
+    };
+  }
+  return { ok: true };
 }
 
 export async function getEmergencyDocsSnapshot(): Promise<

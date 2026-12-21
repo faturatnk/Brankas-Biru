@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -10,13 +10,16 @@ import {
   Eye,
   EyeOff,
   FileKey2,
+  Fingerprint,
   FolderOpen,
   Globe,
   Info,
+  KeyRound,
   LayoutGrid,
   Loader2,
   Lock,
   Pencil,
+  ScanFace,
   ScanLine,
   Shield,
   Smile,
@@ -55,6 +58,12 @@ import {
   KtpParsedProfile,
 } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
+import {
+  BiometricActionResult,
+  BiometricAvailability,
+  BiometricMethod,
+  checkBiometricAvailability,
+} from '../utils/biometric';
 import { inspectBackupFileText, SECURITY_QUESTION_PRESETS } from '../utils/storage';
 import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
@@ -69,6 +78,8 @@ interface PengaturanViewProps {
   deletedDocs: VaultDocument[];
   isDefaultPin: boolean;
   hasPinConfigured: boolean;
+  biometricLabel?: string;
+  biometricMethod?: BiometricMethod;
   securityQuestion: string;
   isDefaultSecurityAnswer: boolean;
   initialSubModal?: 'backup' | 'widgets' | null;
@@ -80,6 +91,9 @@ interface PengaturanViewProps {
   onChangePin: (newPin: string) => Promise<void>;
   onTogglePinEnabled: (enabled: boolean) => Promise<void>;
   onRemovePin: () => Promise<void>;
+  onEnableBiometric: (preferredMethod?: BiometricMethod) => Promise<BiometricActionResult<void>>;
+  onDisableBiometric: () => Promise<void>;
+  onTestBiometric: () => Promise<BiometricActionResult<void>>;
   onUpdateSecurityQuestion: (question: string, answer: string) => Promise<void>;
   onResetPinWithAnswer: (answer: string, newPin: string) => Promise<boolean>;
   onLockNow: () => void;
@@ -145,6 +159,8 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   deletedDocs,
   isDefaultPin,
   hasPinConfigured,
+  biometricLabel,
+  biometricMethod,
   securityQuestion,
   isDefaultSecurityAnswer,
   initialSubModal,
@@ -156,6 +172,9 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   onChangePin,
   onTogglePinEnabled,
   onRemovePin,
+  onEnableBiometric,
+  onDisableBiometric,
+  onTestBiometric,
   onUpdateSecurityQuestion,
   onResetPinWithAnswer,
   onLockNow,
@@ -211,6 +230,23 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   const [updateCfg, setUpdateCfg] = useState(() => loadUpdateConfig());
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckInfo, setUpdateCheckInfo] = useState<string | null>(null);
+  const [bioAvailability, setBioAvailability] = useState<BiometricAvailability | null>(null);
+  const [isBioBusy, setIsBioBusy] = useState(false);
+  const [bioFeedback, setBioFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    if (modal !== 'security') return;
+    let active = true;
+    setBioFeedback(null);
+    checkBiometricAvailability()
+      .then((info) => {
+        if (active) setBioAvailability(info);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [modal]);
 
   const languagePref: LanguagePreference = settings.language || 'system';
   const lang: AppLanguage = resolveAppLanguage(languagePref);
@@ -550,13 +586,17 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                     ? lang === 'id'
                       ? 'Kunci PIN nonaktif · Aktifkan kapan saja'
                       : 'PIN lock disabled'
+                    : settings.biometricEnabled && biometricLabel
+                    ? lang === 'id'
+                      ? `PIN & ${biometricLabel} aktif`
+                      : `PIN & ${biometricLabel} active`
                     : isDefaultPin
                     ? lang === 'id'
-                      ? 'PIN aktif (bawaan) · Ubah / reset PIN'
-                      : 'Default PIN active · Change / reset'
+                      ? 'PIN aktif (bawaan) · Ubah / aktifkan biometrik'
+                      : 'Default PIN active · Change / enable biometrics'
                     : lang === 'id'
-                    ? 'PIN aktif · Pertanyaan keamanan siap'
-                    : 'PIN active · Recovery question ready'}
+                    ? 'PIN aktif · Biometrik belum diaktifkan'
+                    : 'PIN active · Biometrics not enabled'}
                 </div>
               </div>
             </div>
@@ -1394,6 +1434,263 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                         }`}
                       />
                     </button>
+                  </div>
+
+                  {/* Buka dengan Biometrik (Cross-Device: Android BiometricPrompt, Face ID, Touch ID, Windows Hello, Passkey) */}
+                  <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/50 space-y-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className="h-9 w-9 rounded-xl bg-sky-500/12 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0 mt-0.5">
+                          {/face|wajah/i.test(biometricLabel || bioAvailability?.labelId || '') ? (
+                            <ScanFace className="w-5 h-5" />
+                          ) : (biometricMethod || bioAvailability?.method) === 'webauthn-roaming' ? (
+                            <KeyRound className="w-5 h-5" />
+                          ) : (
+                            <Fingerprint className="w-5 h-5" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                            {settings.biometricEnabled && biometricLabel
+                              ? biometricLabel
+                              : bioAvailability
+                              ? lang === 'id'
+                                ? bioAvailability.labelId
+                                : bioAvailability.labelEn
+                              : lang === 'id'
+                              ? 'Biometrik Perangkat'
+                              : 'Device Biometrics'}
+                          </div>
+                          <div className="text-xs text-slate-500 dark:text-slate-400 leading-snug mt-0.5">
+                            {settings.biometricEnabled && biometricLabel
+                              ? lang === 'id'
+                                ? 'Aktif & terhubung di perangkat ini · PIN tetap sebagai cadangan'
+                                : 'Active on this device · PIN remains your backup'
+                              : !bioAvailability
+                              ? lang === 'id'
+                                ? 'Memeriksa dukungan biometrik perangkat...'
+                                : 'Checking device biometric support...'
+                              : lang === 'id'
+                              ? bioAvailability.detailId
+                              : bioAvailability.detailEn}
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          isBioBusy ||
+                          (!settings.biometricEnabled && !bioAvailability?.available)
+                        }
+                        onClick={async () => {
+                          setBioFeedback(null);
+                          if (settings.biometricEnabled) {
+                            setIsBioBusy(true);
+                            try {
+                              await onDisableBiometric();
+                            } finally {
+                              setIsBioBusy(false);
+                            }
+                            return;
+                          }
+                          if (!hasPinConfigured || !settings.pinEnabled) {
+                            setBioFeedback({
+                              type: 'error',
+                              text:
+                                lang === 'id'
+                                  ? 'Aktifkan atau pasang PIN 6 digit terlebih dahulu sebagai kunci cadangan.'
+                                  : 'Enable or set a 6-digit PIN first as a backup unlock method.',
+                            });
+                            return;
+                          }
+                          setIsBioBusy(true);
+                          try {
+                            const res = await onEnableBiometric(bioAvailability?.method);
+                            if (res.ok) {
+                              setBioFeedback({
+                                type: 'ok',
+                                text:
+                                  lang === 'id'
+                                    ? 'Biometrik berhasil diaktifkan di perangkat ini.'
+                                    : 'Biometrics enabled on this device.',
+                              });
+                            } else if (!res.cancelled && res.message) {
+                              setBioFeedback({ type: 'error', text: res.message });
+                            }
+                          } finally {
+                            setIsBioBusy(false);
+                          }
+                        }}
+                        className={`w-12 h-7 rounded-full transition-colors p-1 shrink-0 disabled:opacity-40 ${
+                          settings.biometricEnabled
+                            ? 'bg-sky-600'
+                            : 'bg-slate-300 dark:bg-slate-700'
+                        }`}
+                      >
+                        <div
+                          className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                            settings.biometricEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {settings.biometricEnabled && biometricLabel && (
+                      <div className="space-y-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-700/50">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                            {lang === 'id'
+                              ? 'Otomatis munculkan saat layar terkunci (APK)'
+                              : 'Auto-prompt on lockscreen (APK)'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateSettings({
+                                ...settings,
+                                biometricAutoPrompt: !(settings.biometricAutoPrompt ?? true),
+                              })
+                            }
+                            className={`w-10 h-6 rounded-full transition-colors p-0.5 shrink-0 ${
+                              (settings.biometricAutoPrompt ?? true)
+                                ? 'bg-sky-600'
+                                : 'bg-slate-300 dark:bg-slate-700'
+                            }`}
+                          >
+                            <div
+                              className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${
+                                (settings.biometricAutoPrompt ?? true)
+                                  ? 'translate-x-4'
+                                  : 'translate-x-0'
+                              }`}
+                            />
+                          </button>
+                        </div>
+
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            disabled={isBioBusy}
+                            onClick={async () => {
+                              setBioFeedback(null);
+                              setIsBioBusy(true);
+                              try {
+                                const res = await onTestBiometric();
+                                if (res.ok) {
+                                  setBioFeedback({
+                                    type: 'ok',
+                                    text:
+                                      lang === 'id'
+                                        ? 'Verifikasi berhasil! Biometrik siap dipakai.'
+                                        : 'Verification succeeded! Ready to unlock.',
+                                  });
+                                } else if (!res.cancelled && res.message) {
+                                  setBioFeedback({ type: 'error', text: res.message });
+                                }
+                              } finally {
+                                setIsBioBusy(false);
+                              }
+                            }}
+                            className="flex-1 min-h-[38px] rounded-xl bg-sky-500/12 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold disabled:opacity-50"
+                          >
+                            {isBioBusy
+                              ? lang === 'id'
+                                ? 'Memproses...'
+                                : 'Processing...'
+                              : lang === 'id'
+                              ? 'Uji Biometrik'
+                              : 'Test Biometrics'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBioBusy || !bioAvailability?.available}
+                            onClick={async () => {
+                              setBioFeedback(null);
+                              setIsBioBusy(true);
+                              try {
+                                const res = await onEnableBiometric(bioAvailability?.method);
+                                if (res.ok) {
+                                  setBioFeedback({
+                                    type: 'ok',
+                                    text:
+                                      lang === 'id'
+                                        ? 'Biometrik berhasil didaftarkan ulang.'
+                                        : 'Biometrics re-enrolled successfully.',
+                                  });
+                                } else if (!res.cancelled && res.message) {
+                                  setBioFeedback({ type: 'error', text: res.message });
+                                }
+                              } finally {
+                                setIsBioBusy(false);
+                              }
+                            }}
+                            className="flex-1 min-h-[38px] rounded-xl bg-slate-200/75 dark:bg-slate-700/70 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-semibold disabled:opacity-40"
+                          >
+                            {lang === 'id' ? 'Daftar Ulang' : 'Re-enroll'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {!settings.biometricEnabled &&
+                      bioAvailability?.available &&
+                      bioAvailability.method === 'webauthn-platform' && (
+                        <button
+                          type="button"
+                          disabled={isBioBusy}
+                          onClick={async () => {
+                            setBioFeedback(null);
+                            if (!hasPinConfigured || !settings.pinEnabled) {
+                              setBioFeedback({
+                                type: 'error',
+                                text:
+                                  lang === 'id'
+                                    ? 'Aktifkan PIN 6 digit terlebih dahulu sebelum mengaktifkan Passkey.'
+                                    : 'Enable a 6-digit PIN first before adding a Passkey.',
+                              });
+                              return;
+                            }
+                            setIsBioBusy(true);
+                            try {
+                              const res = await onEnableBiometric('webauthn-roaming');
+                              if (res.ok) {
+                                setBioFeedback({
+                                  type: 'ok',
+                                  text:
+                                    lang === 'id'
+                                      ? 'Passkey / Kunci Keamanan berhasil diaktifkan.'
+                                      : 'Passkey / Security Key enabled.',
+                                });
+                              } else if (!res.cancelled && res.message) {
+                                setBioFeedback({ type: 'error', text: res.message });
+                              }
+                            } finally {
+                              setIsBioBusy(false);
+                            }
+                          }}
+                          className="w-full min-h-[38px] rounded-xl bg-slate-100 dark:bg-slate-900/70 hover:bg-slate-200/80 dark:hover:bg-slate-900 text-xs font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 disabled:opacity-50"
+                        >
+                          <KeyRound className="w-3.5 h-3.5 shrink-0" />
+                          <span>
+                            {lang === 'id'
+                              ? 'Atau gunakan Passkey / Kunci Keamanan USB'
+                              : 'Or use a Passkey / USB Security Key'}
+                          </span>
+                        </button>
+                      )}
+
+                    {bioFeedback && (
+                      <p
+                        className={`text-xs font-semibold leading-snug ${
+                          bioFeedback.type === 'ok'
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-rose-600 dark:text-rose-400'
+                        }`}
+                      >
+                        {bioFeedback.text}
+                      </p>
+                    )}
                   </div>
 
                   {/* Pasang / Ubah PIN */}

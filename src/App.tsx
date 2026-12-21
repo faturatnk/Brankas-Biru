@@ -89,6 +89,8 @@ import {
 import {
   changeVaultPin,
   completeOnboardingSetup,
+  disableVaultBiometric,
+  enableVaultBiometric,
   ensureVaultInitialized,
   exportEncryptedBackup,
   removeEncryptedDocument,
@@ -96,12 +98,15 @@ import {
   restoreEncryptedBackup,
   saveEncryptedDocument,
   saveVaultMeta,
+  testVaultBiometric,
   togglePinProtection,
+  unlockVaultWithBiometric,
   unlockWithoutPin,
   updateSecurityQuestion,
   VaultMetaRecord,
   verifyAndUnlockVault,
 } from './utils/storage';
+import type { BiometricActionResult, BiometricMethod } from './utils/biometric';
 
 export default function App() {
   const isOnline = useOnlineStatus();
@@ -383,15 +388,36 @@ export default function App() {
   // Onboarding completion handler
   const handleCompleteOnboarding = async (result: OnboardingResult) => {
     const res = await completeOnboardingSetup(result);
+    let finalMeta = res.meta;
+    const resolvedLang = resolveAppLanguage(finalMeta.settings.language);
+
+    if (result.enableBiometric && result.customPin) {
+      const bioRes = await enableVaultBiometric({
+        masterKeyB64: res.masterKeyB64,
+        meta: finalMeta,
+        lang: resolvedLang,
+      });
+      if (bioRes.ok && bioRes.data) {
+        finalMeta = bioRes.data;
+      } else if (!bioRes.cancelled && bioRes.message) {
+        notify(bioRes.message);
+      }
+    }
+
     setVaultKey(res.key);
     setMasterKeyB64(res.masterKeyB64);
-    setMeta(res.meta);
+    metaRef.current = finalMeta;
+    setMeta(finalMeta);
     setDocuments(res.documents);
     setIsLocked(false);
     notify(
-      resolveAppLanguage(res.meta.settings.language) === 'id'
-        ? `Selamat datang, ${res.meta.profile.nickname}!`
-        : `Welcome, ${res.meta.profile.nickname}!`
+      resolvedLang === 'id'
+        ? finalMeta.settings.biometricEnabled
+          ? `Selamat datang, ${finalMeta.profile.nickname}! PIN & biometrik aktif.`
+          : `Selamat datang, ${finalMeta.profile.nickname}!`
+        : finalMeta.settings.biometricEnabled
+        ? `Welcome, ${finalMeta.profile.nickname}! PIN & biometrics enabled.`
+        : `Welcome, ${finalMeta.profile.nickname}!`
     );
   };
 
@@ -407,11 +433,34 @@ export default function App() {
     return true;
   };
 
-  const handleBiometricUnlock = async () => {
-    if (meta?.isDefaultPin) {
-      await handleUnlockWithPin('123456');
-      notify('Brankas dibuka dengan Biometrik');
+  const handleBiometricUnlock = async (): Promise<{
+    ok: boolean;
+    cancelled?: boolean;
+    message?: string;
+  }> => {
+    const curLang = resolveAppLanguage(metaRef.current?.settings.language);
+    const res = await unlockVaultWithBiometric(curLang);
+    if (!res.ok || !res.data) {
+      if (res.errorCode === 'key_invalidated') {
+        const refreshed = await ensureVaultInitialized();
+        metaRef.current = refreshed;
+        setMeta(refreshed);
+      }
+      return { ok: false, cancelled: res.cancelled, message: res.message };
     }
+    setVaultKey(res.data.key);
+    setMasterKeyB64(res.data.masterKeyB64);
+    metaRef.current = res.data.meta;
+    setMeta(res.data.meta);
+    documentsRef.current = res.data.documents;
+    setDocuments(res.data.documents);
+    setIsLocked(false);
+    notify(
+      curLang === 'id'
+        ? `Brankas dibuka dengan ${res.data.meta.biometric?.label || 'Biometrik'}`
+        : `Vault unlocked with ${res.data.meta.biometric?.label || 'Biometrics'}`
+    );
+    return { ok: true };
   };
 
   const handleResetPinWithAnswer = async (answer: string, newPin: string): Promise<boolean> => {
@@ -672,9 +721,82 @@ export default function App() {
     const curMeta = metaRef.current;
     if (!curMeta || !masterKeyB64) return;
     const nextMeta = await togglePinProtection(false, masterKeyB64, curMeta, true);
+    metaRef.current = nextMeta;
     setMeta(nextMeta);
     notify('PIN berhasil dihapus');
   }, [masterKeyB64, notify]);
+
+  const handleEnableBiometric = useCallback(
+    async (preferredMethod?: BiometricMethod): Promise<BiometricActionResult<void>> => {
+      const curMeta = metaRef.current;
+      const curLang = langRef.current;
+      if (!curMeta || !masterKeyB64) {
+        return {
+          ok: false,
+          errorCode: 'failed',
+          message:
+            curLang === 'id'
+              ? 'Brankas belum siap. Coba lagi.'
+              : 'Vault not ready. Please try again.',
+        };
+      }
+      const res = await enableVaultBiometric({
+        masterKeyB64,
+        meta: curMeta,
+        lang: curLang,
+        preferredMethod,
+      });
+      if (!res.ok || !res.data) {
+        if (!res.cancelled && res.message) {
+          notify(res.message);
+        }
+        return {
+          ok: false,
+          cancelled: res.cancelled,
+          errorCode: res.errorCode,
+          message: res.message,
+        };
+      }
+      metaRef.current = res.data;
+      setMeta(res.data);
+      notify(
+        curLang === 'id'
+          ? `${res.data.biometric?.label || 'Biometrik'} berhasil diaktifkan`
+          : `${res.data.biometric?.label || 'Biometrics'} enabled`
+      );
+      return { ok: true };
+    },
+    [masterKeyB64, notify]
+  );
+
+  const handleDisableBiometric = useCallback(async () => {
+    const curMeta = metaRef.current;
+    const curLang = langRef.current;
+    if (!curMeta) return;
+    const nextMeta = await disableVaultBiometric(curMeta);
+    metaRef.current = nextMeta;
+    setMeta(nextMeta);
+    notify(curLang === 'id' ? 'Kunci biometrik dinonaktifkan' : 'Biometric unlock disabled');
+  }, [notify]);
+
+  const handleTestBiometric = useCallback(async (): Promise<BiometricActionResult<void>> => {
+    const curMeta = metaRef.current;
+    const curLang = langRef.current;
+    if (!curMeta) {
+      return { ok: false, errorCode: 'not_enrolled' };
+    }
+    const res = await testVaultBiometric(curMeta, curLang);
+    if (res.ok) {
+      notify(
+        curLang === 'id'
+          ? `Biometrik ${curMeta.biometric?.label || ''} berfungsi normal!`
+          : `${curMeta.biometric?.label || 'Biometrics'} verified successfully!`
+      );
+    } else if (!res.cancelled && res.message) {
+      notify(res.message);
+    }
+    return res;
+  }, [notify]);
 
   const handleUpdateSecurityQuestion = useCallback(
     async (question: string, answer: string) => {
@@ -858,7 +980,10 @@ export default function App() {
       <Suspense fallback={bootFallback}>
         <PinLockscreen
           isDefaultPin={meta.isDefaultPin}
-          biometricEnabled={meta.settings.biometricEnabled}
+          biometricEnabled={meta.settings.biometricEnabled && Boolean(meta.biometric)}
+          biometricLabel={meta.biometric?.label}
+          biometricMethod={meta.biometric?.method}
+          biometricAutoPrompt={meta.settings.biometricAutoPrompt}
           emergencyEnabled={meta.settings.emergencyEnabled}
           securityQuestion={meta.securityQuestion}
           isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
@@ -1309,6 +1434,8 @@ export default function App() {
                   deletedDocs={deletedDocs}
                   isDefaultPin={meta.isDefaultPin}
                   hasPinConfigured={meta.hasPinConfigured}
+                  biometricLabel={meta.biometric?.label}
+                  biometricMethod={meta.biometric?.method}
                   securityQuestion={meta.securityQuestion}
                   isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
                   initialSubModal={settingsSubModal}
@@ -1320,6 +1447,9 @@ export default function App() {
                   onChangePin={handleChangePin}
                   onTogglePinEnabled={handleTogglePinEnabled}
                   onRemovePin={handleRemovePin}
+                  onEnableBiometric={handleEnableBiometric}
+                  onDisableBiometric={handleDisableBiometric}
+                  onTestBiometric={handleTestBiometric}
                   onUpdateSecurityQuestion={handleUpdateSecurityQuestion}
                   onResetPinWithAnswer={handleResetPinWithAnswer}
                   onLockNow={handleLockNow}

@@ -13,7 +13,6 @@ import {
   AvailableAppUpdate,
   checkNativeInstallPermissionAllowed,
   CURRENT_APP_VERSION,
-  CURRENT_BUILD_NUMBER,
   downloadAndInstallInAppUpdate,
   markUpdateDismissed,
   retryInstallDownloadedApk,
@@ -151,10 +150,13 @@ export const AppUpdateModal: React.FC<AppUpdateModalProps> = ({
     }
   };
 
+  const formattedLatest = /^\d/.test(update.latestVersion)
+    ? `v${update.latestVersion}`
+    : update.latestVersion;
   const versionText =
-    update.latestVersion === CURRENT_APP_VERSION && update.buildNumber > 0
-      ? `v${CURRENT_APP_VERSION} (Build #${CURRENT_BUILD_NUMBER || 1} → #${update.buildNumber})`
-      : `v${CURRENT_APP_VERSION} → v${update.latestVersion}`;
+    update.latestVersion === CURRENT_APP_VERSION
+      ? `v${CURRENT_APP_VERSION}`
+      : `v${CURRENT_APP_VERSION} → ${formattedLatest}`;
 
   return (
     <ModalPortal>
