@@ -132,6 +132,19 @@ export const PengingatView: React.FC<PengingatViewProps> = React.memo(
       }
     }, [openAddTrigger]);
 
+    useEffect(() => {
+      const syncIntervals = () => setIntervals(loadIntervals());
+      const onStorage = (e: StorageEvent) => {
+        if (e.key === INTERVAL_STORAGE_KEY) syncIntervals();
+      };
+      window.addEventListener('brankasbiru:reminder-intervals-updated', syncIntervals);
+      window.addEventListener('storage', onStorage);
+      return () => {
+        window.removeEventListener('brankasbiru:reminder-intervals-updated', syncIntervals);
+        window.removeEventListener('storage', onStorage);
+      };
+    }, []);
+
     const updateInterval = (key: keyof ReminderIntervalConfig) => {
       setIntervals((prev) => {
         const next = { ...prev, [key]: !prev[key] };

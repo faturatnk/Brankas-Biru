@@ -688,37 +688,72 @@ export default function App() {
   );
 
   const handleExportBackup = useCallback(
-    async (password: string) => {
+    async (
+      password: string
+    ): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> => {
       const curMeta = metaRef.current;
-      if (!curMeta) return;
-      const blob = await exportEncryptedBackup(curMeta, documentsRef.current, password);
-      await saveBlobCrossPlatform(
-        blob,
-        `BrankasBiru_Backup_${new Date().toISOString().split('T')[0]}.brankas`
-      );
+      if (!curMeta) {
+        return { ok: false, error: 'Brankas belum siap. Coba lagi.' };
+      }
+      try {
+        const blob = await exportEncryptedBackup(curMeta, documentsRef.current, password);
+        await saveBlobCrossPlatform(
+          blob,
+          `BrankasBiru_Backup_${new Date().toISOString().split('T')[0]}.brankas`
+        );
 
-      const nextMeta: VaultMetaRecord = {
-        ...curMeta,
-        settings: { ...curMeta.settings, lastBackupAt: new Date().toISOString() },
-      };
-      await updateMetaState(nextMeta);
-      notify('File backup terenkripsi berhasil diunduh');
+        const nextMeta: VaultMetaRecord = {
+          ...curMeta,
+          settings: { ...curMeta.settings, lastBackupAt: new Date().toISOString() },
+        };
+        await updateMetaState(nextMeta);
+        notify('File backup terenkripsi berhasil dibuat');
+        return { ok: true };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (/cancel/i.test(msg)) {
+          return { ok: false, cancelled: true, error: 'Penyimpanan file dibatalkan.' };
+        }
+        const finalMsg = msg || 'Gagal membuat file backup. Coba lagi.';
+        notify(finalMsg);
+        return { ok: false, error: finalMsg };
+      }
     },
     [notify, updateMetaState]
   );
 
   const handleRestoreBackup = useCallback(
-    async (fileText: string, password: string) => {
+    async (
+      fileText: string,
+      password: string
+    ): Promise<{ ok: boolean; count?: number; error?: string }> => {
       const key = vaultKeyRef.current;
       const curMeta = metaRef.current;
-      if (!key || !curMeta) return;
+      if (!key || !curMeta) {
+        return { ok: false, error: 'Brankas belum terbuka. Silakan buka kunci terlebih dahulu.' };
+      }
       try {
         const res = await restoreEncryptedBackup(fileText, password, key, curMeta);
+        metaRef.current = res.meta;
+        documentsRef.current = res.documents;
         setMeta(res.meta);
         setDocuments(res.documents);
-        notify(`Berhasil memulihkan ${res.documents.length} dokumen`);
-      } catch {
-        notify('Kata sandi backup salah atau file tidak valid');
+
+        const parts = [`${res.summary.docCount} dokumen`];
+        if (res.summary.memberCount > 0) parts.push(`${res.summary.memberCount} keluarga`);
+        if (res.summary.packageCount > 0) parts.push(`${res.summary.packageCount} paket`);
+        if (res.summary.reminderCount > 0) parts.push(`${res.summary.reminderCount} pengingat`);
+        if (res.summary.hasSignature) parts.push('tanda tangan');
+        parts.push('profil & pengaturan');
+        notify(`Dipulihkan: ${parts.join(', ')}`);
+        return { ok: true, count: res.summary.docCount };
+      } catch (err) {
+        const finalMsg =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Kata sandi backup salah atau file tidak valid.';
+        notify(finalMsg);
+        return { ok: false, error: finalMsg };
       }
     },
     [notify]

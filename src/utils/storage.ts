@@ -563,32 +563,151 @@ export async function getEmergencyDocsSnapshot(): Promise<
     }));
 }
 
+const BACKUP_FORMAT_V1 = 'BRANKASBIRU_ENCRYPTED_BACKUP_V1';
+const REMINDER_INTERVAL_KEY = 'brankasbiru_reminder_intervals';
+
+interface ReminderIntervalBackup {
+  day30: boolean;
+  day7: boolean;
+  day1: boolean;
+  day0: boolean;
+}
+
+interface BackupSafeSettings {
+  theme?: VaultSettings['theme'];
+  language?: VaultSettings['language'];
+  autoLockMinutes?: number;
+  askScanType?: boolean;
+  smartCamera?: boolean;
+  emergencyEnabled?: boolean;
+  tourCompleted?: boolean;
+}
+
+export interface RestoreBackupSummary {
+  docCount: number;
+  activeDocCount: number;
+  trashedDocCount: number;
+  memberCount: number;
+  packageCount: number;
+  reminderCount: number;
+  hasSignature: boolean;
+  hasSettings: boolean;
+  hasReminderIntervals: boolean;
+}
+
+function isValidReminderIntervalBackup(val: unknown): val is ReminderIntervalBackup {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return false;
+  const obj = val as Record<string, unknown>;
+  return (
+    typeof obj.day30 === 'boolean' &&
+    typeof obj.day7 === 'boolean' &&
+    typeof obj.day1 === 'boolean' &&
+    typeof obj.day0 === 'boolean'
+  );
+}
+
+function stripBomAndTrim(text: string): string {
+  return text.replace(/^\uFEFF/, '').trim();
+}
+
+export function inspectBackupFileText(fileText: string): { valid: boolean; reason?: string } {
+  const cleaned = stripBomAndTrim(fileText);
+  if (!cleaned) {
+    return { valid: false, reason: 'File kosong.' };
+  }
+  try {
+    const parsed = JSON.parse(cleaned) as Partial<{
+      format: string;
+      salt: string;
+      payload: Partial<EncryptedPayload>;
+    }>;
+    if (parsed.format !== BACKUP_FORMAT_V1) {
+      return {
+        valid: false,
+        reason: 'Format file bukan backup BrankasBiru (.brankas).',
+      };
+    }
+    if (
+      typeof parsed.salt !== 'string' ||
+      !parsed.salt ||
+      typeof parsed.payload?.iv !== 'string' ||
+      !parsed.payload.iv ||
+      typeof parsed.payload?.ciphertext !== 'string' ||
+      !parsed.payload.ciphertext
+    ) {
+      return {
+        valid: false,
+        reason: 'Isi file backup tidak lengkap atau rusak.',
+      };
+    }
+    return { valid: true };
+  } catch {
+    return {
+      valid: false,
+      reason: 'File tidak dapat dibaca sebagai backup valid.',
+    };
+  }
+}
+
 export async function exportEncryptedBackup(
   meta: VaultMetaRecord,
   documents: VaultDocument[],
   backupPassword: string
 ): Promise<Blob> {
+  const cleanPassword = backupPassword.trim();
+  if (cleanPassword.length < 4) {
+    throw new Error('Kata sandi backup minimal 4 karakter.');
+  }
+
+  let reminderIntervals: ReminderIntervalBackup | undefined;
+  try {
+    const raw = localStorage.getItem(REMINDER_INTERVAL_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (isValidReminderIntervalBackup(parsed)) {
+        reminderIntervals = parsed;
+      }
+    }
+  } catch {
+    // ignore localStorage read issues
+  }
+
+  // Export all user preference settings except device-bound PIN/biometric flags
+  const settings: BackupSafeSettings = {
+    theme: meta.settings.theme,
+    language: meta.settings.language,
+    autoLockMinutes: meta.settings.autoLockMinutes,
+    askScanType: meta.settings.askScanType,
+    smartCamera: meta.settings.smartCamera,
+    emergencyEnabled: meta.settings.emergencyEnabled,
+    tourCompleted: meta.settings.tourCompleted,
+  };
+
   const salt = generateSaltBase64();
-  const key = await deriveVaultKey(backupPassword, salt);
+  const key = await deriveVaultKey(cleanPassword, salt);
   const payload = await encryptJSON(
     {
-      version: 1,
+      version: 2,
       exportedAt: new Date().toISOString(),
       profile: meta.profile,
+      settings,
       members: meta.members,
       packages: meta.packages,
       widgets: meta.widgets,
       reminders: meta.reminders,
+      signatureDataUrl: meta.signatureDataUrl,
+      reminderIntervals,
+      onboardingCompleted: meta.onboardingCompleted,
       documents,
     },
     key
   );
   const wrapper = {
-    format: 'BRANKASBIRU_ENCRYPTED_BACKUP_V1',
+    format: BACKUP_FORMAT_V1,
     salt,
     payload,
   };
-  return new Blob([JSON.stringify(wrapper)], { type: 'application/json' });
+  return new Blob([JSON.stringify(wrapper)], { type: 'application/octet-stream' });
 }
 
 export async function restoreEncryptedBackup(
@@ -599,44 +718,237 @@ export async function restoreEncryptedBackup(
 ): Promise<{
   meta: VaultMetaRecord;
   documents: VaultDocument[];
+  summary: RestoreBackupSummary;
 }> {
-  const parsed = JSON.parse(fileText) as {
-    format: string;
-    salt: string;
-    payload: EncryptedPayload;
-  };
-  if (parsed.format !== 'BRANKASBIRU_ENCRYPTED_BACKUP_V1') {
-    throw new Error('Format file backup tidak dikenali.');
+  const cleaned = stripBomAndTrim(fileText);
+  if (!cleaned) {
+    throw new Error('File backup kosong.');
   }
-  const backupKey = await deriveVaultKey(backupPassword, parsed.salt);
-  const decrypted = await decryptJSON<{
-    profile: UserProfile;
-    members: FamilyMember[];
-    packages: DocumentPackage[];
-    widgets: WidgetConfig[];
-    reminders: CustomReminder[];
-    documents: VaultDocument[];
-  }>(parsed.payload, backupKey);
+
+  let parsed: {
+    format?: string;
+    salt?: string;
+    payload?: EncryptedPayload;
+  };
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    throw new Error('File tidak dapat dibaca. Pastikan memilih file .brankas yang valid.');
+  }
+
+  if (parsed.format !== BACKUP_FORMAT_V1) {
+    throw new Error('Format file backup tidak dikenali. Pilih file .brankas dari BrankasBiru.');
+  }
+  if (
+    typeof parsed.salt !== 'string' ||
+    !parsed.salt ||
+    typeof parsed.payload?.iv !== 'string' ||
+    !parsed.payload.iv ||
+    typeof parsed.payload?.ciphertext !== 'string' ||
+    !parsed.payload.ciphertext
+  ) {
+    throw new Error('Isi file backup tidak lengkap atau rusak.');
+  }
+
+  type DecryptedBackupPayload = {
+    profile?: Partial<UserProfile>;
+    settings?: BackupSafeSettings;
+    members?: FamilyMember[];
+    packages?: DocumentPackage[];
+    widgets?: WidgetConfig[];
+    reminders?: CustomReminder[];
+    signatureDataUrl?: string;
+    reminderIntervals?: unknown;
+    onboardingCompleted?: boolean;
+    documents?: VaultDocument[];
+  };
+
+  const trimmedPassword = backupPassword.trim();
+  const candidates =
+    trimmedPassword && trimmedPassword !== backupPassword
+      ? [backupPassword, trimmedPassword]
+      : [backupPassword];
+
+  let lastDecryptErr: unknown = null;
+  let successPayload: DecryptedBackupPayload | null = null;
+  for (const pwd of candidates) {
+    if (!pwd) continue;
+    try {
+      const backupKey = await deriveVaultKey(pwd, parsed.salt);
+      successPayload = await decryptJSON<DecryptedBackupPayload>(parsed.payload, backupKey);
+      break;
+    } catch (err) {
+      lastDecryptErr = err;
+    }
+  }
+
+  if (!successPayload) {
+    if (lastDecryptErr instanceof SyntaxError) {
+      throw new Error('Isi data di dalam file backup rusak.');
+    }
+    throw new Error('Kata sandi backup salah.');
+  }
+  const decrypted = successPayload;
+
+  if (!Array.isArray(decrypted.documents)) {
+    throw new Error('Data dokumen di dalam file backup tidak valid.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const normalizedDocs: VaultDocument[] = decrypted.documents
+    .filter((d): d is VaultDocument => Boolean(d && typeof d === 'object' && typeof d.id === 'string' && d.id))
+    .map((doc) => ({
+      ...doc,
+      title: typeof doc.title === 'string' && doc.title.trim() ? doc.title : 'Dokumen',
+      category: doc.category || 'lainnya',
+      ownerId: doc.ownerId || 'utama',
+      mimeType: doc.mimeType || 'image/jpeg',
+      pages: Array.isArray(doc.pages) ? doc.pages : [],
+      fileSizeBytes: typeof doc.fileSizeBytes === 'number' ? doc.fileSizeBytes : 0,
+      docNumber: typeof doc.docNumber === 'string' ? doc.docNumber : '',
+      createdAt: doc.createdAt || nowIso,
+      updatedAt: doc.updatedAt || nowIso,
+    }));
+
+  const restoredSettings: VaultSettings = { ...currentMeta.settings };
+  let hasSettings = false;
+  if (decrypted.settings && typeof decrypted.settings === 'object') {
+    const s = decrypted.settings;
+    if (s.theme === 'auto' || s.theme === 'light' || s.theme === 'dark') {
+      restoredSettings.theme = s.theme;
+      hasSettings = true;
+    }
+    if (s.language === 'system' || s.language === 'id' || s.language === 'en') {
+      restoredSettings.language = s.language;
+      hasSettings = true;
+    }
+    if (typeof s.autoLockMinutes === 'number' && Number.isFinite(s.autoLockMinutes)) {
+      restoredSettings.autoLockMinutes = s.autoLockMinutes;
+      hasSettings = true;
+    }
+    if (typeof s.askScanType === 'boolean') {
+      restoredSettings.askScanType = s.askScanType;
+      hasSettings = true;
+    }
+    if (typeof s.smartCamera === 'boolean') {
+      restoredSettings.smartCamera = s.smartCamera;
+      hasSettings = true;
+    }
+    if (typeof s.emergencyEnabled === 'boolean') {
+      restoredSettings.emergencyEnabled = s.emergencyEnabled;
+      hasSettings = true;
+    }
+    if (typeof s.tourCompleted === 'boolean') {
+      restoredSettings.tourCompleted = s.tourCompleted;
+    }
+  }
+  restoredSettings.lastBackupAt = nowIso;
+
+  const restoredProfile: UserProfile =
+    decrypted.profile && typeof decrypted.profile === 'object'
+      ? {
+          nickname: decrypted.profile.nickname ?? currentMeta.profile.nickname,
+          fullName: decrypted.profile.fullName ?? '',
+          nik: decrypted.profile.nik ?? '',
+          birthPlace: decrypted.profile.birthPlace ?? '',
+          birthDate: decrypted.profile.birthDate ?? '',
+          birthPlaceDate: decrypted.profile.birthPlaceDate ?? '',
+          gender: decrypted.profile.gender ?? '',
+          address: decrypted.profile.address ?? '',
+          phone: decrypted.profile.phone ?? '',
+          email: decrypted.profile.email ?? '',
+          lastEducation: decrypted.profile.lastEducation ?? '',
+        }
+      : currentMeta.profile;
+
+  const restoredMembers = Array.isArray(decrypted.members)
+    ? decrypted.members
+    : currentMeta.members;
+  const restoredPackages = Array.isArray(decrypted.packages)
+    ? decrypted.packages
+    : currentMeta.packages;
+  const restoredWidgets = Array.isArray(decrypted.widgets)
+    ? decrypted.widgets
+    : currentMeta.widgets;
+  const restoredReminders = Array.isArray(decrypted.reminders)
+    ? decrypted.reminders
+    : currentMeta.reminders;
+  const hasSignatureKey = Object.prototype.hasOwnProperty.call(decrypted, 'signatureDataUrl');
+  const restoredSignature =
+    hasSignatureKey && typeof decrypted.signatureDataUrl === 'string'
+      ? decrypted.signatureDataUrl
+      : currentMeta.signatureDataUrl;
 
   const nextMeta: VaultMetaRecord = {
     ...currentMeta,
-    profile: decrypted.profile || currentMeta.profile,
-    members: decrypted.members || currentMeta.members,
-    packages: decrypted.packages || currentMeta.packages,
-    widgets: decrypted.widgets || currentMeta.widgets,
-    reminders: decrypted.reminders || currentMeta.reminders,
-    settings: {
-      ...currentMeta.settings,
-      lastBackupAt: new Date().toISOString(),
-    },
+    profile: restoredProfile,
+    members: restoredMembers,
+    packages: restoredPackages,
+    widgets: restoredWidgets,
+    reminders: restoredReminders,
+    signatureDataUrl: restoredSignature,
+    onboardingCompleted:
+      typeof decrypted.onboardingCompleted === 'boolean'
+        ? decrypted.onboardingCompleted
+        : currentMeta.onboardingCompleted ?? true,
+    settings: restoredSettings,
   };
 
-  await saveVaultMeta(nextMeta);
-  await idbClear(STORE_DOCS);
-  await Promise.all(
-    decrypted.documents.map((doc) =>
-      saveEncryptedDocument(doc, currentKey, nextMeta.settings.emergencyEnabled)
-    )
+  // Pre-encrypt ALL documents in memory BEFORE touching IndexedDB so a failure never wipes existing data
+  const encryptedRecords: StoredEncryptedDoc[] = await Promise.all(
+    normalizedDocs.map(async (doc) => {
+      const payload = await encryptJSON(doc, currentKey);
+      const record: StoredEncryptedDoc = { id: doc.id, payload };
+      if (nextMeta.settings.emergencyEnabled && doc.isEmergency && !doc.deletedAt && doc.pages[0]) {
+        record.emergencyTitle = doc.title;
+        record.emergencyDocNumber = doc.docNumber;
+        record.emergencyPage = doc.pages[0];
+      }
+      return record;
+    })
   );
-  return { meta: nextMeta, documents: decrypted.documents };
+
+  // Atomic IndexedDB replacement in a single readwrite transaction
+  const db = await openDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([STORE_META, STORE_DOCS], 'readwrite');
+    tx.objectStore(STORE_META).put(nextMeta);
+    const docsStore = tx.objectStore(STORE_DOCS);
+    docsStore.clear();
+    for (const rec of encryptedRecords) {
+      docsStore.put(rec);
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Transaksi pemulihan dibatalkan.'));
+  });
+
+  // Restore reminder schedule object ({ day30, day7, day1, day0 }) and notify PengingatView live
+  let hasReminderIntervals = false;
+  if (isValidReminderIntervalBackup(decrypted.reminderIntervals)) {
+    try {
+      localStorage.setItem(REMINDER_INTERVAL_KEY, JSON.stringify(decrypted.reminderIntervals));
+      window.dispatchEvent(new CustomEvent('brankasbiru:reminder-intervals-updated'));
+      hasReminderIntervals = true;
+    } catch {
+      // ignore localStorage write issues
+    }
+  }
+
+  const trashedDocCount = normalizedDocs.filter((d) => Boolean(d.deletedAt)).length;
+  return {
+    meta: nextMeta,
+    documents: normalizedDocs,
+    summary: {
+      docCount: normalizedDocs.length,
+      activeDocCount: normalizedDocs.length - trashedDocCount,
+      trashedDocCount,
+      memberCount: restoredMembers.length,
+      packageCount: restoredPackages.length,
+      reminderCount: restoredReminders.length,
+      hasSignature: Boolean(restoredSignature),
+      hasSettings,
+      hasReminderIntervals,
+    },
+  };
 }

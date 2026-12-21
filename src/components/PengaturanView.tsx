@@ -1,14 +1,20 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
   ArrowLeft,
   Camera,
+  CheckCircle2,
   ChevronRight,
   CloudUpload,
+  Eye,
+  EyeOff,
+  FileKey2,
   FolderOpen,
   Globe,
   Info,
   LayoutGrid,
+  Loader2,
   Lock,
   Pencil,
   ScanLine,
@@ -17,9 +23,11 @@ import {
   Sparkles,
   SunMoon,
   Trash2,
+  Upload,
   User,
   Users,
   Vault,
+  X,
 } from 'lucide-react';
 import {
   AppLanguage,
@@ -47,7 +55,7 @@ import {
   KtpParsedProfile,
 } from '../utils/ocrReader';
 import { importPDFFileToImages } from '../utils/pdfImporter';
-import { SECURITY_QUESTION_PRESETS } from '../utils/storage';
+import { inspectBackupFileText, SECURITY_QUESTION_PRESETS } from '../utils/storage';
 import { ModalPortal } from './ModalPortal';
 import { PWAInstallButton } from './PWAInstallButton';
 
@@ -74,8 +82,13 @@ interface PengaturanViewProps {
   onUpdateSecurityQuestion: (question: string, answer: string) => Promise<void>;
   onResetPinWithAnswer: (answer: string, newPin: string) => Promise<boolean>;
   onLockNow: () => void;
-  onExportBackup: (password: string) => Promise<void>;
-  onRestoreBackup: (fileText: string, password: string) => Promise<void>;
+  onExportBackup: (
+    password: string
+  ) => Promise<{ ok: boolean; error?: string; cancelled?: boolean }>;
+  onRestoreBackup: (
+    fileText: string,
+    password: string
+  ) => Promise<{ ok: boolean; count?: number; error?: string }>;
   onRestoreDeletedDoc: (id: string) => void;
   onPermanentDeleteDoc: (id: string) => void;
   onStartTour: () => void;
@@ -180,9 +193,20 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   const [resetNewPinInput, setResetNewPinInput] = useState('');
   const [showResetBox, setShowResetBox] = useState(false);
   const [confirmRemovePin, setConfirmRemovePin] = useState(false);
+  const [backupTab, setBackupTab] = useState<'export' | 'restore'>('export');
   const [backupPass, setBackupPass] = useState('');
+  const [showBackupPass, setShowBackupPass] = useState(false);
+  const [isExportingBackup, setIsExportingBackup] = useState(false);
   const [restorePass, setRestorePass] = useState('');
+  const [showRestorePass, setShowRestorePass] = useState(false);
   const [restoreText, setRestoreText] = useState('');
+  const [restoreFileName, setRestoreFileName] = useState('');
+  const [restoreFileSize, setRestoreFileSize] = useState(0);
+  const [restoreFileValid, setRestoreFileValid] = useState<boolean | null>(null);
+  const [isReadingBackupFile, setIsReadingBackupFile] = useState(false);
+  const [isRestoringBackup, setIsRestoringBackup] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const restoreFileInputRef = useRef<HTMLInputElement>(null);
   const [updateCfg, setUpdateCfg] = useState(() => loadUpdateConfig());
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateCheckInfo, setUpdateCheckInfo] = useState<string | null>(null);
@@ -299,6 +323,73 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
     }
   };
 
+  const resetBackupModalState = () => {
+    setBackupPass('');
+    setShowBackupPass(false);
+    setRestorePass('');
+    setShowRestorePass(false);
+    setRestoreText('');
+    setRestoreFileName('');
+    setRestoreFileSize(0);
+    setRestoreFileValid(null);
+    setIsReadingBackupFile(false);
+    setBackupError(null);
+    if (restoreFileInputRef.current) {
+      restoreFileInputRef.current.value = '';
+    }
+  };
+
+  const readFileTextSafe = async (file: File): Promise<string> => {
+    if (typeof file.text === 'function') {
+      try {
+        return await file.text();
+      } catch {
+        // Fallback to FileReader for older Android WebView builds
+      }
+    }
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file dari penyimpanan.'));
+      reader.readAsText(file, 'utf-8');
+    });
+  };
+
+  const formatFileSize = (bytes: number): string => {
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  };
+
+  const handleSelectRestoreFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBackupError(null);
+    setRestoreText('');
+    setRestoreFileValid(null);
+    setRestoreFileName(file.name);
+    setRestoreFileSize(file.size);
+    setIsReadingBackupFile(true);
+    try {
+      const text = await readFileTextSafe(file);
+      const check = inspectBackupFileText(text);
+      if (!check.valid) {
+        setRestoreFileValid(false);
+        setBackupError(check.reason || 'Format file backup tidak valid.');
+        return;
+      }
+      setRestoreText(text);
+      setRestoreFileValid(true);
+    } catch {
+      setRestoreFileValid(false);
+      setBackupError('Gagal membaca file backup. Coba pindahkan ke folder Download lalu pilih ulang.');
+    } finally {
+      setIsReadingBackupFile(false);
+      if (restoreFileInputRef.current) {
+        restoreFileInputRef.current.value = '';
+      }
+    }
+  };
+
   const closeModal = () => {
     setModal(null);
     setShowKtpAutoOptions(false);
@@ -306,6 +397,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
     setKtpStatusMsg(null);
     setKtpReadDetail(null);
     setShowKtpRawDetail(false);
+    resetBackupModalState();
     onClearInitialSubModal?.();
   };
 
@@ -1511,65 +1603,298 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
               )}
 
               {modal === 'backup' && (
-                <div className="space-y-4">
-                  <div className="p-3.5 rounded-2xl bg-sky-500/10 space-y-2.5">
-                    <div className="text-xs font-bold text-sky-800 dark:text-sky-200">
-                      Ekspor Cadangan Terenkripsi (.brankas)
-                    </div>
-                    <input
-                      type="password"
-                      value={backupPass}
-                      onChange={(e) => setBackupPass(e.target.value)}
-                      placeholder="Buat kata sandi file backup..."
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
-                    />
+                <div className="space-y-3.5">
+                  {/* Compact status strip */}
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-100/90 dark:bg-slate-800/70 text-[11px] text-slate-600 dark:text-slate-300">
+                    <span className="truncate">
+                      {settings.lastBackupAt
+                        ? lang === 'id'
+                          ? `Terakhir: ${new Date(settings.lastBackupAt).toLocaleDateString('id-ID', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                          : `Last: ${new Date(settings.lastBackupAt).toLocaleDateString('en-US', {
+                              day: 'numeric',
+                              month: 'short',
+                              year: 'numeric',
+                            })}`
+                        : lang === 'id'
+                        ? 'Belum pernah backup'
+                        : 'No backup yet'}
+                    </span>
+                    <span className="font-semibold text-sky-700 dark:text-sky-300 shrink-0 tabular-nums">
+                      {activeVaultDocs.length} {lang === 'id' ? 'dokumen' : 'docs'}
+                    </span>
+                  </div>
+
+                  {/* Segmented Tab Switcher */}
+                  <div className="grid grid-cols-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800/80">
                     <button
                       type="button"
-                      disabled={backupPass.length < 4}
-                      onClick={async () => {
-                        await onExportBackup(backupPass);
-                        setBackupPass('');
-                        closeModal();
+                      onClick={() => {
+                        setBackupTab('export');
+                        setBackupError(null);
                       }}
-                      className="w-full min-h-[42px] rounded-xl bg-sky-600 text-white text-xs font-semibold disabled:opacity-40"
+                      className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all ${
+                        backupTab === 'export'
+                          ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
                     >
-                      Unduh File Backup Terenkripsi
+                      {lang === 'id' ? 'Cadangkan' : 'Backup'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBackupTab('restore');
+                        setBackupError(null);
+                      }}
+                      className={`min-h-[38px] rounded-xl text-xs font-semibold transition-all ${
+                        backupTab === 'restore'
+                          ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-sm'
+                          : 'text-slate-600 dark:text-slate-400'
+                      }`}
+                    >
+                      {lang === 'id' ? 'Pulihkan' : 'Restore'}
                     </button>
                   </div>
 
-                  <div className="p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-800/70 space-y-2.5">
-                    <div className="text-xs font-bold">Pulihkan dari File Backup</div>
-                    <input
-                      type="file"
-                      accept=".json,.brankas"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (!f) return;
-                        f.text().then(setRestoreText);
-                      }}
-                      className="block w-full text-xs"
-                    />
-                    <input
-                      type="password"
-                      value={restorePass}
-                      onChange={(e) => setRestorePass(e.target.value)}
-                      placeholder="Kata sandi file backup..."
-                      className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
-                    />
-                    <button
-                      type="button"
-                      disabled={!restoreText || !restorePass}
-                      onClick={async () => {
-                        await onRestoreBackup(restoreText, restorePass);
-                        setRestorePass('');
-                        setRestoreText('');
-                        closeModal();
-                      }}
-                      className="w-full min-h-[42px] rounded-xl bg-slate-800 dark:bg-sky-700 text-white text-xs font-semibold disabled:opacity-40"
-                    >
-                      Pulihkan Data
-                    </button>
-                  </div>
+                  {/* Inline error feedback */}
+                  {backupError && (
+                    <div className="flex items-start gap-2 px-3 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/25 text-xs text-rose-700 dark:text-rose-300">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="leading-snug">{backupError}</span>
+                    </div>
+                  )}
+
+                  {backupTab === 'export' ? (
+                    <div className="space-y-3">
+                      <div className="relative">
+                        <input
+                          type={showBackupPass ? 'text' : 'password'}
+                          value={backupPass}
+                          onChange={(e) => {
+                            setBackupPass(e.target.value);
+                            if (backupError) setBackupError(null);
+                          }}
+                          autoComplete="new-password"
+                          placeholder={
+                            lang === 'id'
+                              ? 'Kata sandi backup (min. 4 karakter)'
+                              : 'Backup password (min. 4 chars)'
+                          }
+                          className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowBackupPass((v) => !v)}
+                          aria-label={showBackupPass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+                        >
+                          {showBackupPass ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={backupPass.trim().length < 4 || isExportingBackup}
+                        onClick={async () => {
+                          setBackupError(null);
+                          setIsExportingBackup(true);
+                          try {
+                            const res = await onExportBackup(backupPass);
+                            if (res.ok) {
+                              closeModal();
+                            } else if (!res.cancelled) {
+                              setBackupError(res.error || 'Gagal membuat file backup.');
+                            }
+                          } finally {
+                            setIsExportingBackup(false);
+                          }
+                        }}
+                        className="w-full min-h-[44px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-45 transition-colors"
+                      >
+                        {isExportingBackup ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{lang === 'id' ? 'Membuat backup...' : 'Creating backup...'}</span>
+                          </>
+                        ) : (
+                          <>
+                            <CloudUpload className="w-4 h-4" />
+                            <span>
+                              {lang === 'id'
+                                ? 'Buat & Simpan Backup (.brankas)'
+                                : 'Create & Save Backup (.brankas)'}
+                            </span>
+                          </>
+                        )}
+                      </button>
+
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center px-1">
+                        {lang === 'id'
+                          ? 'Mencakup semua dokumen (termasuk sampah), profil, keluarga, paket, pengingat, tanda tangan, jadwal pengingat & preferensi.'
+                          : 'Includes all documents (incl. trash), profile, family, packages, reminders, signature, schedule & preferences.'}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Omit restrictive accept attr so Android file picker shows .brankas files */}
+                      <input
+                        ref={restoreFileInputRef}
+                        type="file"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleSelectRestoreFile(e.target.files?.[0]);
+                        }}
+                      />
+
+                      {!restoreFileName ? (
+                        <button
+                          type="button"
+                          onClick={() => restoreFileInputRef.current?.click()}
+                          className="w-full min-h-[68px] px-4 py-3 rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-sky-500/70 bg-slate-50/70 dark:bg-slate-800/40 flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-colors"
+                        >
+                          <Upload className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                          <span>
+                            {lang === 'id'
+                              ? 'Pilih file backup (.brankas)'
+                              : 'Choose backup file (.brankas)'}
+                          </span>
+                        </button>
+                      ) : (
+                        <div
+                          className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border ${
+                            restoreFileValid
+                              ? 'bg-emerald-500/10 border-emerald-500/25'
+                              : restoreFileValid === false
+                              ? 'bg-rose-500/10 border-rose-500/25'
+                              : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700'
+                          }`}
+                        >
+                          {isReadingBackupFile ? (
+                            <Loader2 className="w-4 h-4 animate-spin text-sky-600 shrink-0" />
+                          ) : restoreFileValid ? (
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          ) : (
+                            <FileKey2 className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-semibold text-slate-800 dark:text-slate-100 truncate">
+                              {restoreFileName}
+                            </div>
+                            <div className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                              {isReadingBackupFile
+                                ? lang === 'id'
+                                  ? 'Membaca file...'
+                                  : 'Reading file...'
+                                : `${formatFileSize(restoreFileSize)} · ${
+                                    restoreFileValid
+                                      ? lang === 'id'
+                                        ? 'Siap dipulihkan'
+                                        : 'Ready to restore'
+                                      : lang === 'id'
+                                      ? 'File tidak valid'
+                                      : 'Invalid file'
+                                  }`}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRestoreText('');
+                              setRestoreFileName('');
+                              setRestoreFileSize(0);
+                              setRestoreFileValid(null);
+                              setBackupError(null);
+                            }}
+                            aria-label="Hapus file terpilih"
+                            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="relative">
+                        <input
+                          type={showRestorePass ? 'text' : 'password'}
+                          value={restorePass}
+                          onChange={(e) => {
+                            setRestorePass(e.target.value);
+                            if (backupError) setBackupError(null);
+                          }}
+                          autoComplete="current-password"
+                          placeholder={
+                            lang === 'id'
+                              ? 'Masukkan kata sandi file backup'
+                              : 'Enter backup file password'
+                          }
+                          className="w-full min-h-[44px] pl-3.5 pr-11 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowRestorePass((v) => !v)}
+                          aria-label={showRestorePass ? 'Sembunyikan sandi' : 'Lihat sandi'}
+                          className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-lg flex items-center justify-center text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-700"
+                        >
+                          {showRestorePass ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={
+                          !restoreText ||
+                          !restoreFileValid ||
+                          !restorePass ||
+                          isReadingBackupFile ||
+                          isRestoringBackup
+                        }
+                        onClick={async () => {
+                          setBackupError(null);
+                          setIsRestoringBackup(true);
+                          try {
+                            const res = await onRestoreBackup(restoreText, restorePass);
+                            if (res.ok) {
+                              closeModal();
+                            } else {
+                              setBackupError(
+                                res.error || 'Kata sandi backup salah atau file tidak valid.'
+                              );
+                            }
+                          } finally {
+                            setIsRestoringBackup(false);
+                          }
+                        }}
+                        className="w-full min-h-[44px] rounded-xl bg-slate-900 dark:bg-sky-600 hover:bg-slate-800 dark:hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-2 disabled:opacity-45 transition-colors"
+                      >
+                        {isRestoringBackup ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{lang === 'id' ? 'Memulihkan...' : 'Restoring...'}</span>
+                          </>
+                        ) : (
+                          <span>{lang === 'id' ? 'Pulihkan Data' : 'Restore Data'}</span>
+                        )}
+                      </button>
+
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center px-1">
+                        {lang === 'id'
+                          ? 'Data saat ini akan diganti dengan isi file backup setelah sandi terverifikasi.'
+                          : 'Current data will be replaced once the backup password is verified.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
