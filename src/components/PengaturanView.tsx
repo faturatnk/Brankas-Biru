@@ -432,11 +432,11 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
       <div className="softglass rounded-3xl p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3.5 min-w-0 flex-1">
           <div className="h-12 w-12 rounded-full bg-sky-600 text-white font-bold text-lg flex items-center justify-center shrink-0">
-            {profile.nickname.charAt(0).toUpperCase()}
+            {(profile.nickname || 'P').charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
             <div className="text-base font-bold text-slate-900 dark:text-white leading-snug break-words">
-              {profile.nickname}
+              {profile.nickname || (lang === 'id' ? 'Pengguna' : 'User')}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               {lang === 'id'
@@ -900,7 +900,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => {
-                      onUpdateProfile({ ...profile, nickname: nicknameInput.trim() || 'Fatur' });
+                      onUpdateProfile({
+                        ...profile,
+                        nickname: nicknameInput.trim() || (lang === 'id' ? 'Pengguna' : 'User'),
+                      });
                       closeModal();
                     }}
                     className="w-full min-h-[46px] rounded-2xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-semibold"
@@ -1300,7 +1303,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                           <div className="text-xs text-slate-500">{m.relation}</div>
                         </div>
                       </div>
-                      {members.length > 1 && m.id !== 'member-fatur' && (
+                      {members.length > 1 && m.id !== 'member-fatur' && m.id !== 'member-primary' && (
                         <button
                           type="button"
                           onClick={() => onUpdateMembers(members.filter((x) => x.id !== m.id))}

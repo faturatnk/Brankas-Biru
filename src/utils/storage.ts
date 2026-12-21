@@ -198,7 +198,7 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
     if (existing.onboardingCompleted === undefined) {
       const isUncustomizedDefault =
         existing.isDefaultPin &&
-        existing.profile.nickname === 'Fatur' &&
+        (!existing.profile.nickname || existing.profile.nickname === 'Fatur') &&
         !existing.settings.tourCompleted;
       existing.onboardingCompleted = !isUncustomizedDefault;
       dirty = true;
@@ -206,7 +206,7 @@ export async function ensureVaultInitialized(): Promise<VaultMetaRecord> {
     if (
       !existing.onboardingCompleted &&
       existing.isDefaultPin &&
-      existing.profile.nickname === 'Fatur' &&
+      (!existing.profile.nickname || existing.profile.nickname === 'Fatur') &&
       !existing.settings.tourCompleted
     ) {
       if (existing.settings.theme === 'auto') {
@@ -364,9 +364,14 @@ export async function completeOnboardingSetup(opts: {
   const trimmedNick = opts.nickname.trim() || 'Pengguna';
   const trimmedFull = opts.fullName?.trim() || trimmedNick;
 
-  const updatedMembers = unlocked.meta.members.map((m, idx) =>
-    idx === 0 && m.id === 'member-fatur' ? { ...m, name: trimmedNick } : m
-  );
+  const updatedMembers: FamilyMember[] =
+    unlocked.meta.members.length > 0
+      ? unlocked.meta.members.map((m, idx) =>
+          idx === 0 && (m.id === 'member-fatur' || m.id === 'member-primary')
+            ? { ...m, name: trimmedNick }
+            : m
+        )
+      : [{ id: 'member-primary', name: trimmedNick, relation: 'Pemilik Utama', color: '#0A58CA' }];
 
   let nextMeta: VaultMetaRecord = {
     ...unlocked.meta,

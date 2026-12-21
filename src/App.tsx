@@ -1171,7 +1171,13 @@ export default function App() {
                     {formattedToday}
                   </div>
                   <div className="text-2xl sm:text-[26px] font-bold tracking-tight text-slate-900 dark:text-white truncate">
-                    {lang === 'id' ? `Halo, ${meta.profile.nickname}` : `Hello, ${meta.profile.nickname}`}
+                    {meta.profile.nickname
+                      ? lang === 'id'
+                        ? `Halo, ${meta.profile.nickname}`
+                        : `Hello, ${meta.profile.nickname}`
+                      : lang === 'id'
+                      ? 'Halo!'
+                      : 'Hello!'}
                   </div>
                 </div>
 

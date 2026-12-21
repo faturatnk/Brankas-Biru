@@ -385,7 +385,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
         title: outputName.trim() || 'Hasil_Edit_PDF',
         category: 'lainnya',
         docNumber: '',
-        ownerId: members[0]?.id || 'member-fatur',
+        ownerId: members[0]?.id || 'member-primary',
         pages,
         mimeType: 'image/jpeg',
         fileSizeBytes: sizeBytes,
