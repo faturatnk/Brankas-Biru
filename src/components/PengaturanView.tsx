@@ -85,7 +85,6 @@ interface PengaturanViewProps {
   biometricMethod?: BiometricMethod;
   biometricKind?: BiometricKind;
   securityQuestion: string;
-  isDefaultSecurityAnswer: boolean;
   initialSubModal?: 'backup' | 'widgets' | null;
   onClearInitialSubModal?: () => void;
   onUpdateProfile: (next: UserProfile) => void;
@@ -167,7 +166,6 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   biometricMethod,
   biometricKind,
   securityQuestion,
-  isDefaultSecurityAnswer,
   initialSubModal,
   onClearInitialSubModal,
   onUpdateProfile,
@@ -1815,12 +1813,13 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                     />
                     <input
                       type="text"
+                      autoComplete="off"
                       value={secAInput}
                       onChange={(e) => setSecAInput(e.target.value)}
                       placeholder={
-                        isDefaultSecurityAnswer
-                          ? 'Jawaban baru (bawaan: bandung)'
-                          : 'Ketik jawaban rahasia baru...'
+                        lang === 'id'
+                          ? 'Ketik jawaban rahasia baru...'
+                          : 'Enter new secret answer...'
                       }
                       className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
                     />
@@ -1858,11 +1857,10 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                         </div>
                         <input
                           type="text"
+                          autoComplete="off"
                           value={resetAnswerInput}
                           onChange={(e) => setResetAnswerInput(e.target.value)}
-                          placeholder={
-                            isDefaultSecurityAnswer ? 'Jawaban (bawaan: bandung)' : 'Jawaban...'
-                          }
+                          placeholder={lang === 'id' ? 'Jawaban...' : 'Answer...'}
                           className="w-full min-h-[40px] px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs"
                         />
                         <input

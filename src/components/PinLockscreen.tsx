@@ -22,7 +22,6 @@ interface PinLockscreenProps {
   biometricAutoPrompt?: boolean;
   emergencyEnabled: boolean;
   securityQuestion: string;
-  isDefaultSecurityAnswer: boolean;
   lang: 'id' | 'en';
   onUnlockWithPin: (pin: string) => Promise<boolean>;
   onBiometricUnlock: () => Promise<BiometricUnlockUIResult>;
@@ -39,7 +38,6 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   biometricAutoPrompt = true,
   emergencyEnabled,
   securityQuestion,
-  isDefaultSecurityAnswer,
   lang,
   onUnlockWithPin,
   onBiometricUnlock,
@@ -379,13 +377,6 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                     {lang === 'id' ? 'Pertanyaan Keamanan Unik' : 'Unique Security Question'}
                   </div>
                   <div className="mt-1 text-sm font-bold text-slate-900 dark:text-white">{securityQuestion}</div>
-                  {isDefaultSecurityAnswer && (
-                    <div className="mt-1.5 text-[11px] text-sky-700/80 dark:text-sky-200/80">
-                      {lang === 'id'
-                        ? 'Jawaban bawaan: bandung (dapat diubah di Pengaturan)'
-                        : 'Default answer: bandung'}
-                    </div>
-                  )}
                 </div>
 
                 <div>
@@ -394,6 +385,7 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
                   </label>
                   <input
                     type="text"
+                    autoComplete="off"
                     value={resetAnswer}
                     onChange={(e) => setResetAnswer(e.target.value)}
                     placeholder={lang === 'id' ? 'Ketik jawaban...' : 'Enter answer...'}

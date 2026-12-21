@@ -17,7 +17,8 @@ export type PdfToolId =
   | 'split_pdf'
   | 'organize_pdf'
   | 'watermark_pdf'
-  | 'extract_text_pdf';
+  | 'extract_text_pdf'
+  | 'edit_pdf';
 
 export interface PdfSourceItem {
   id: string;
@@ -524,4 +525,383 @@ export async function renderPdfBytesToVaultPages(
   const pages = imgs.map((x) => x.dataUrl);
   const sizeBytes = pages.reduce((acc, p) => acc + Math.round(p.length * 0.75), 0);
   return { pages, sizeBytes };
+}
+
+/**
+ * 8. INTERACTIVE EDIT PDF (Crop, Rotate, Add Text, Whiteout & Replace, Highlight, Draw, Shapes, Signature)
+ */
+export interface PdfCropRect {
+  x: number; // 0..1 normalized on visual rotated page
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PdfAnnotationKind =
+  | 'text'
+  | 'whiteout'
+  | 'highlight'
+  | 'rect'
+  | 'line'
+  | 'draw'
+  | 'signature';
+
+export interface PdfAnnotation {
+  id: string;
+  kind: PdfAnnotationKind;
+  // Normalized 0..1 bounding box relative to the uncropped rotated visual page
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  // Text / whiteout-replace fields
+  text?: string;
+  fontSize?: number; // PDF pt (approx relative to page width)
+  bold?: boolean;
+  color?: string; // text/stroke color hex
+  fillColor?: string; // background fill hex or 'transparent'
+  strokeWidth?: number; // px in 600pt-wide reference
+  opacity?: number; // 0..1
+  // Freehand draw points in normalized 0..1 page coordinates
+  points?: { x: number; y: number }[];
+  // Line endpoints in normalized 0..1 page coordinates
+  x2?: number;
+  y2?: number;
+  // Signature transparent PNG dataUrl
+  dataUrl?: string;
+}
+
+export interface PdfPageEditState {
+  pageNumber: number; // 1-indexed original PDF page
+  baseRotation: number; // original page rotation from PDF (0/90/180/270)
+  rotation: number; // extra clockwise rotation delta (0/90/180/270)
+  crop: PdfCropRect;
+  annotations: PdfAnnotation[];
+}
+
+export const FULL_CROP: PdfCropRect = { x: 0, y: 0, w: 1, h: 1 };
+
+export function isFullCrop(crop: PdfCropRect): boolean {
+  return (
+    Math.abs(crop.x) < 0.004 &&
+    Math.abs(crop.y) < 0.004 &&
+    Math.abs(crop.w - 1) < 0.004 &&
+    Math.abs(crop.h - 1) < 0.004
+  );
+}
+
+/**
+ * Render a single page of a PDF at the requested visual rotation (0/90/180/270 delta)
+ * returning a crisp dataUrl + page dimensions in PDF points.
+ */
+export async function renderPdfPageForEditor(
+  pdfBytes: ArrayBuffer,
+  pageNumber: number,
+  rotationDelta = 0,
+  scale = 1.5
+): Promise<{
+  dataUrl: string;
+  widthPt: number;
+  heightPt: number;
+  baseRotation: number;
+  canvasW: number;
+  canvasH: number;
+}> {
+  const pdfDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+  const safeNum = Math.max(1, Math.min(pdfDoc.numPages, pageNumber));
+  const page = await pdfDoc.getPage(safeNum);
+  const baseRotation = ((page.rotate || 0) % 360 + 360) % 360;
+  const totalRotation = ((baseRotation + rotationDelta) % 360 + 360) % 360;
+  const ptViewport = page.getViewport({ scale: 1, rotation: totalRotation });
+  const viewport = page.getViewport({ scale, rotation: totalRotation });
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(viewport.width));
+  canvas.height = Math.max(1, Math.round(viewport.height));
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    await page.render({ canvas, canvasContext: ctx, viewport }).promise;
+  }
+  return {
+    dataUrl: canvas.toDataURL('image/jpeg', 0.9),
+    widthPt: ptViewport.width,
+    heightPt: ptViewport.height,
+    baseRotation,
+    canvasW: canvas.width,
+    canvasH: canvas.height,
+  };
+}
+
+/**
+ * Draw all annotations cleanly onto a 2D canvas representing the full uncropped rotated page.
+ */
+export async function drawAnnotationsOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  pageW: number,
+  pageH: number,
+  widthPt: number,
+  annotations: PdfAnnotation[]
+): Promise<void> {
+  const pxPerPt = pageW / Math.max(1, widthPt);
+
+  for (const ann of annotations) {
+    ctx.save();
+    const x = ann.x * pageW;
+    const y = ann.y * pageH;
+    const w = ann.w * pageW;
+    const h = ann.h * pageH;
+    const stroke = (ann.strokeWidth ?? 2.2) * pxPerPt;
+
+    if (ann.kind === 'whiteout') {
+      ctx.fillStyle = ann.fillColor && ann.fillColor !== 'transparent' ? ann.fillColor : '#FFFFFF';
+      ctx.fillRect(x, y, w, h);
+      if (ann.text && ann.text.trim()) {
+        const fontSizePx = Math.max(8, (ann.fontSize ?? 12) * pxPerPt);
+        ctx.font = `${ann.bold ? 'bold ' : ''}${fontSizePx}px Helvetica, Arial, sans-serif`;
+        ctx.fillStyle = ann.color || '#0F172A';
+        ctx.textBaseline = 'top';
+        const pad = Math.min(4 * pxPerPt, Math.max(1, Math.min(w, h) * 0.1));
+        const lines = wrapTextLines(ctx, ann.text, Math.max(10, w - pad * 2));
+        const lineH = fontSizePx * 1.25;
+        lines.forEach((line, idx) => {
+          ctx.fillText(line, x + pad, y + pad + idx * lineH);
+        });
+      }
+    } else if (ann.kind === 'text') {
+      const fontSizePx = Math.max(8, (ann.fontSize ?? 14) * pxPerPt);
+      ctx.font = `${ann.bold ? 'bold ' : ''}${fontSizePx}px Helvetica, Arial, sans-serif`;
+      const pad = 4 * pxPerPt;
+      const lines = wrapTextLines(ctx, ann.text || '', Math.max(20, w - pad * 2));
+      const lineH = fontSizePx * 1.28;
+      if (ann.fillColor && ann.fillColor !== 'transparent') {
+        ctx.fillStyle = ann.fillColor;
+        const boxH = Math.max(h, lines.length * lineH + pad * 2);
+        ctx.fillRect(x, y, w, boxH);
+      }
+      ctx.fillStyle = ann.color || '#0F172A';
+      ctx.textBaseline = 'top';
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, x + pad, y + pad + idx * lineH);
+      });
+    } else if (ann.kind === 'highlight') {
+      ctx.globalAlpha = ann.opacity ?? 0.36;
+      ctx.fillStyle = ann.fillColor || '#FACC15';
+      ctx.fillRect(x, y, w, h);
+    } else if (ann.kind === 'rect') {
+      if (ann.fillColor && ann.fillColor !== 'transparent') {
+        ctx.fillStyle = ann.fillColor;
+        ctx.fillRect(x, y, w, h);
+      }
+      ctx.strokeStyle = ann.color || '#0284C7';
+      ctx.lineWidth = Math.max(1, stroke);
+      ctx.strokeRect(x, y, w, h);
+    } else if (ann.kind === 'line') {
+      const x2 = (ann.x2 ?? ann.x + ann.w) * pageW;
+      const y2 = (ann.y2 ?? ann.y + ann.h) * pageH;
+      ctx.strokeStyle = ann.color || '#0F172A';
+      ctx.lineWidth = Math.max(1, stroke);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    } else if (ann.kind === 'draw' && ann.points && ann.points.length > 1) {
+      ctx.strokeStyle = ann.color || '#0F172A';
+      ctx.lineWidth = Math.max(1.2, stroke);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ann.points[0].x * pageW, ann.points[0].y * pageH);
+      for (let i = 1; i < ann.points.length; i++) {
+        ctx.lineTo(ann.points[i].x * pageW, ann.points[i].y * pageH);
+      }
+      ctx.stroke();
+    } else if (ann.kind === 'signature' && ann.dataUrl) {
+      try {
+        const img = await loadImage(ann.dataUrl);
+        ctx.drawImage(img, x, y, w, h);
+      } catch {
+        // Ignore broken signature asset
+      }
+    }
+
+    ctx.restore();
+  }
+}
+
+function wrapTextLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const paragraphs = text.split('\n');
+  const lines: string[] = [];
+  for (const para of paragraphs) {
+    if (!para) {
+      lines.push('');
+      continue;
+    }
+    const words = para.split(' ');
+    let current = words[0] || '';
+    for (let i = 1; i < words.length; i++) {
+      const candidate = `${current} ${words[i]}`;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        lines.push(current);
+        current = words[i];
+      }
+    }
+    lines.push(current);
+  }
+  return lines;
+}
+
+/**
+ * Apply normalized top-left visual crop to a PDF-lib page respecting its effective clockwise rotation.
+ */
+function applyVisualCropToPdfPage(
+  page: ReturnType<PDFDocument['getPage']>,
+  crop: PdfCropRect,
+  totalRotation: number
+): void {
+  const box = page.getCropBox() || page.getMediaBox();
+  const { x: bx, y: by, width: bw, height: bh } = box;
+  const vx = Math.max(0, Math.min(0.95, crop.x));
+  const vy = Math.max(0, Math.min(0.95, crop.y));
+  const vw = Math.max(0.05, Math.min(1 - vx, crop.w));
+  const vh = Math.max(0.05, Math.min(1 - vy, crop.h));
+  const rot = ((totalRotation % 360) + 360) % 360;
+
+  let left = bx;
+  let bottom = by;
+  let width = bw;
+  let height = bh;
+
+  if (rot === 0) {
+    left = bx + vx * bw;
+    bottom = by + (1 - (vy + vh)) * bh;
+    width = vw * bw;
+    height = vh * bh;
+  } else if (rot === 90) {
+    left = bx + vy * bw;
+    bottom = by + vx * bh;
+    width = vh * bw;
+    height = vw * bh;
+  } else if (rot === 180) {
+    left = bx + (1 - (vx + vw)) * bw;
+    bottom = by + vy * bh;
+    width = vw * bw;
+    height = vh * bh;
+  } else if (rot === 270) {
+    left = bx + (1 - (vy + vh)) * bw;
+    bottom = by + (1 - (vx + vw)) * bh;
+    width = vh * bw;
+    height = vw * bh;
+  }
+
+  page.setCropBox(left, bottom, width, height);
+  page.setMediaBox(left, bottom, width, height);
+}
+
+/**
+ * Export edited PDF using hybrid strategy:
+ * - Pure untouched/rotate/crop pages are copied losslessly as vector PDF pages
+ * - Pages with annotations (text, whiteout, highlight, draw, shapes, signature) are composited at high DPI (2.2x) for 100% WYSIWYG accuracy across Unicode & rotations
+ */
+export async function exportEditedPdfBytes(
+  pdfBytes: ArrayBuffer,
+  pageEdits: PdfPageEditState[],
+  onProgress?: (pct: number) => void
+): Promise<Uint8Array> {
+  const donor = await PDFDocument.load(pdfBytes.slice(0), { ignoreEncryption: true });
+  const out = await PDFDocument.create();
+  let pdfJsDoc: Awaited<ReturnType<typeof pdfjsLib.getDocument>['promise']> | null = null;
+
+  const ensurePdfJs = async () => {
+    if (!pdfJsDoc) {
+      pdfJsDoc = await pdfjsLib.getDocument({ data: pdfBytes.slice(0) }).promise;
+    }
+    return pdfJsDoc;
+  };
+
+  const total = pageEdits.length;
+  for (let i = 0; i < total; i++) {
+    const edit = pageEdits[i];
+    const hasCrop = !isFullCrop(edit.crop);
+    const hasAnnotations = edit.annotations.length > 0;
+    const idx = edit.pageNumber - 1;
+    const donorRotation =
+      idx >= 0 && idx < donor.getPageCount()
+        ? donor.getPage(idx).getRotation().angle
+        : edit.baseRotation;
+    const totalRotation = ((donorRotation + edit.rotation) % 360 + 360) % 360;
+
+    if (!hasAnnotations) {
+      if (idx >= 0 && idx < donor.getPageCount()) {
+        const [copied] = await out.copyPages(donor, [idx]);
+        if (edit.rotation % 360 !== 0) {
+          copied.setRotation(degrees(totalRotation));
+        }
+        if (hasCrop) {
+          applyVisualCropToPdfPage(copied, edit.crop, totalRotation);
+        }
+        out.addPage(copied);
+      }
+    } else {
+      const doc = await ensurePdfJs();
+      const page = await doc.getPage(edit.pageNumber);
+      const exportScale = 2.2;
+      const ptViewport = page.getViewport({ scale: 1, rotation: totalRotation });
+      const viewport = page.getViewport({ scale: exportScale, rotation: totalRotation });
+
+      const baseCanvas = document.createElement('canvas');
+      baseCanvas.width = Math.max(1, Math.round(viewport.width));
+      baseCanvas.height = Math.max(1, Math.round(viewport.height));
+      const baseCtx = baseCanvas.getContext('2d');
+      if (baseCtx) {
+        baseCtx.fillStyle = '#FFFFFF';
+        baseCtx.fillRect(0, 0, baseCanvas.width, baseCanvas.height);
+        await page.render({ canvas: baseCanvas, canvasContext: baseCtx, viewport }).promise;
+        await drawAnnotationsOnCanvas(
+          baseCtx,
+          baseCanvas.width,
+          baseCanvas.height,
+          ptViewport.width,
+          edit.annotations
+        );
+      }
+
+      const cropX = hasCrop ? Math.max(0, Math.min(0.95, edit.crop.x)) : 0;
+      const cropY = hasCrop ? Math.max(0, Math.min(0.95, edit.crop.y)) : 0;
+      const cropW = hasCrop ? Math.max(0.05, Math.min(1 - cropX, edit.crop.w)) : 1;
+      const cropH = hasCrop ? Math.max(0.05, Math.min(1 - cropY, edit.crop.h)) : 1;
+
+      const outCanvas = document.createElement('canvas');
+      const sx = Math.round(cropX * baseCanvas.width);
+      const sy = Math.round(cropY * baseCanvas.height);
+      const sw = Math.max(1, Math.round(cropW * baseCanvas.width));
+      const sh = Math.max(1, Math.round(cropH * baseCanvas.height));
+      outCanvas.width = sw;
+      outCanvas.height = sh;
+      const outCtx = outCanvas.getContext('2d');
+      if (outCtx) {
+        outCtx.fillStyle = '#FFFFFF';
+        outCtx.fillRect(0, 0, sw, sh);
+        outCtx.drawImage(baseCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+      }
+
+      const jpegDataUrl = outCanvas.toDataURL('image/jpeg', 0.92);
+      const embedded = await out.embedJpg(jpegDataUrl);
+      const targetW = ptViewport.width * cropW;
+      const targetH = ptViewport.height * cropH;
+      const newPage = out.addPage([targetW, targetH]);
+      newPage.drawImage(embedded, { x: 0, y: 0, width: targetW, height: targetH });
+    }
+
+    onProgress?.(Math.round(((i + 1) / Math.max(1, total)) * 100));
+  }
+
+  return out.save();
 }

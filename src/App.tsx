@@ -992,7 +992,6 @@ export default function App() {
           biometricAutoPrompt={meta.settings.biometricAutoPrompt}
           emergencyEnabled={meta.settings.emergencyEnabled}
           securityQuestion={meta.securityQuestion}
-          isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
           lang={lang}
           onUnlockWithPin={handleUnlockWithPin}
           onBiometricUnlock={handleBiometricUnlock}
@@ -1445,7 +1444,6 @@ export default function App() {
                   biometricMethod={meta.biometric?.method}
                   biometricKind={meta.biometric?.kind}
                   securityQuestion={meta.securityQuestion}
-                  isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
                   initialSubModal={settingsSubModal}
                   onClearInitialSubModal={handleClearInitialSubModal}
                   onUpdateProfile={handleUpdateProfile}

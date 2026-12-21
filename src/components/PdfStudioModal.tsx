@@ -17,6 +17,7 @@ import {
   Images,
   Layers,
   Minimize2,
+  PenLine,
   RotateCcw,
   RotateCw,
   ScanText,
@@ -30,6 +31,7 @@ import {
 import { AppLanguage, FamilyMember, VaultDocument } from '../types/vault';
 import { CustomSelect } from './CustomSelect';
 import { ModalPortal } from './ModalPortal';
+import { PdfEditorCanvas } from './PdfEditorCanvas';
 import { readDocumentOCR } from '../utils/ocrReader';
 import {
   applyNumbersAndWatermarkToPdf,
@@ -37,13 +39,16 @@ import {
   compressPdfBytes,
   convertPdfToJpgImages,
   createZipFromJpgResults,
+  exportEditedPdfBytes,
   extractTextFromPdfBytes,
   formatFileSize,
+  FULL_CROP,
   imagesToPdfBytes,
   loadPdfSourceFromFile,
   loadPdfSourceFromVaultDoc,
   mergePdfSources,
   parsePageRange,
+  PdfPageEditState,
   PdfSourceItem,
   PdfToolId,
   RenderedPdfPage,
@@ -76,6 +81,15 @@ interface ToolDefinition {
 }
 
 export const PDF_TOOLS_CATALOG: ToolDefinition[] = [
+  {
+    id: 'edit_pdf',
+    titleId: 'Edit PDF',
+    titleEn: 'Edit PDF',
+    descId: 'Crop, putar, tambah teks, tutup & ganti teks, highlight, coret, dan tanda tangan.',
+    descEn: 'Crop, rotate, add/replace text, highlight, draw, shapes, and sign.',
+    icon: PenLine,
+    accentClass: 'bg-sky-600/15 text-sky-700 dark:text-sky-300',
+  },
   {
     id: 'compress_pdf',
     titleId: 'Kompres PDF',
@@ -212,11 +226,15 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
   const [extractedText, setExtractedText] = useState('');
   const [copiedText, setCopiedText] = useState(false);
 
+  // Interactive Edit PDF state
+  const [pdfEdits, setPdfEdits] = useState<PdfPageEditState[]>([]);
+
   const resetToolWorkspace = () => {
     setSources([]);
     setImageItems([]);
     setPageThumbs([]);
     setOrganizedPages([]);
+    setPdfEdits([]);
     setResultPdfBytes(null);
     setResultSummary(null);
     setJpgResults([]);
@@ -231,6 +249,21 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
     resetToolWorkspace();
     setActiveTool(tool);
   };
+
+  // Initialize edit_pdf page states whenever a source PDF is loaded
+  useEffect(() => {
+    const singleSource = sources[0];
+    if (activeTool !== 'edit_pdf' || !singleSource?.bytes) return;
+    setPdfEdits(
+      Array.from({ length: singleSource.pageCount }, (_, i) => ({
+        pageNumber: i + 1,
+        baseRotation: 0,
+        rotation: 0,
+        crop: { ...FULL_CROP },
+        annotations: [],
+      }))
+    );
+  }, [activeTool, sources]);
 
   // Load page thumbnails whenever single-PDF tools receive a source
   useEffect(() => {
@@ -530,6 +563,17 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
               ? `Nomor halaman & watermark diterapkan (${formatFileSize(bytes.byteLength)})`
               : `Page numbers & watermark applied`,
         });
+      } else if (activeTool === 'edit_pdf') {
+        if (!primary?.bytes || pdfEdits.length === 0) return;
+        const bytes = await exportEditedPdfBytes(primary.bytes, pdfEdits, setProgressPct);
+        setResultPdfBytes(bytes);
+        setResultSummary({
+          finalBytes: bytes.byteLength,
+          note:
+            lang === 'id'
+              ? `PDF berhasil diedit (${pdfEdits.length} halaman, ${formatFileSize(bytes.byteLength)})`
+              : `PDF edited (${pdfEdits.length} pages, ${formatFileSize(bytes.byteLength)})`,
+        });
       } else if (activeTool === 'extract_text_pdf') {
         if (!primary?.bytes) return;
         const txt = await extractTextFromPdfBytes(primary.bytes);
@@ -633,7 +677,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
         {/* Scrollable Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {activeTool === 'hub' ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {PDF_TOOLS_CATALOG.map((tool) => {
                 const Icon = tool.icon;
                 return (
@@ -1426,6 +1470,24 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                 </div>
               )}
 
+              {/* Interactive Edit PDF Workspace */}
+              {activeTool === 'edit_pdf' && sources[0]?.bytes && pdfEdits.length > 0 && (
+                <PdfEditorCanvas
+                  pdfBytes={sources[0].bytes}
+                  pageCount={sources[0].pageCount}
+                  lang={lang}
+                  edits={pdfEdits}
+                  onEditsChange={(next) => {
+                    setPdfEdits(next);
+                    if (resultPdfBytes) {
+                      setResultPdfBytes(null);
+                      setResultSummary(null);
+                    }
+                  }}
+                  onNotify={onNotify}
+                />
+              )}
+
               {/* Output Name Field when applicable */}
               {(sources.length > 0 || imageItems.length > 0) && activeTool !== 'extract_text_pdf' && (
                 <div>
@@ -1504,6 +1566,7 @@ export const PdfStudioModal: React.FC<PdfStudioModalProps> = ({
                 <>
                   <FileSpreadsheet className="w-4 h-4" />
                   <span>
+                    {activeTool === 'edit_pdf' && (lang === 'id' ? 'Simpan PDF Hasil Edit' : 'Export Edited PDF')}
                     {activeTool === 'compress_pdf' && 'Kompres PDF Sekarang'}
                     {activeTool === 'pdf_to_jpg' && 'Konversi & Unduh JPG'}
                     {activeTool === 'jpg_to_pdf' && 'Buat PDF dari Gambar'}
