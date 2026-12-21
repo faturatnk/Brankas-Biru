@@ -44,6 +44,9 @@ const CamScannerModal = lazy(() =>
 const DocumentPreviewModal = lazy(() =>
   import('./components/DocumentPreviewModal').then((m) => ({ default: m.DocumentPreviewModal }))
 );
+const EditDocumentModal = lazy(() =>
+  import('./components/EditDocumentModal').then((m) => ({ default: m.EditDocumentModal }))
+);
 const OnboardingFlow = lazy(() =>
   import('./components/OnboardingFlow').then((m) => ({ default: m.OnboardingFlow }))
 );
@@ -122,6 +125,7 @@ export default function App() {
   const [tabDirection, setTabDirection] = useState<1 | -1>(1);
   const [selectedMemberId, setSelectedMemberId] = useState<string>('all');
   const [previewDoc, setPreviewDoc] = useState<VaultDocument | null>(null);
+  const [editingDoc, setEditingDoc] = useState<VaultDocument | null>(null);
   const [showSearch, setShowSearch] = useState(false);
   const [showAddDoc, setShowAddDoc] = useState(false);
   const [showAllTools, setShowAllTools] = useState(false);
@@ -983,6 +987,8 @@ export default function App() {
           biometricEnabled={meta.settings.biometricEnabled && Boolean(meta.biometric)}
           biometricLabel={meta.biometric?.label}
           biometricMethod={meta.biometric?.method}
+          biometricKind={meta.biometric?.kind}
+          biometricIconPreference={meta.settings.biometricIconPreference}
           biometricAutoPrompt={meta.settings.biometricAutoPrompt}
           emergencyEnabled={meta.settings.emergencyEnabled}
           securityQuestion={meta.securityQuestion}
@@ -1395,6 +1401,7 @@ export default function App() {
                   lang={lang}
                   onSelectMember={setSelectedMemberId}
                   onPreviewDoc={setPreviewDoc}
+                  onEditDoc={setEditingDoc}
                   onOpenAddDoc={handleOpenAddDoc}
                   onOpenFamily={handleOpenFamily}
                   onToggleFavorite={handleToggleFavorite}
@@ -1436,6 +1443,7 @@ export default function App() {
                   hasPinConfigured={meta.hasPinConfigured}
                   biometricLabel={meta.biometric?.label}
                   biometricMethod={meta.biometric?.method}
+                  biometricKind={meta.biometric?.kind}
                   securityQuestion={meta.securityQuestion}
                   isDefaultSecurityAnswer={meta.isDefaultSecurityAnswer}
                   initialSubModal={settingsSubModal}
@@ -1564,12 +1572,28 @@ export default function App() {
               members={meta.members}
               lang={lang}
               onClose={() => setPreviewDoc(null)}
+              onEditDoc={(d) => setEditingDoc(d)}
               onUpdateDoc={async (updated) => {
                 await handleSaveDoc(updated);
                 setPreviewDoc(updated);
               }}
               onDeleteDoc={handleSoftDeleteDoc}
               onNotify={notify}
+            />
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence>
+          {editingDoc && (
+            <EditDocumentModal
+              doc={editingDoc}
+              members={meta.members}
+              lang={lang}
+              onClose={() => setEditingDoc(null)}
+              onSave={async (updated) => {
+                await handleSaveDoc(updated);
+                setPreviewDoc((prev) => (prev && prev.id === updated.id ? updated : prev));
+              }}
             />
           )}
         </AnimatePresence>

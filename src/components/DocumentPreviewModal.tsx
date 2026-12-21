@@ -11,6 +11,7 @@ import {
   FileText,
   Maximize2,
   Minimize2,
+  Pencil,
   Pin,
   ScanText,
   ShieldAlert,
@@ -32,6 +33,7 @@ interface DocumentPreviewModalProps {
   members: FamilyMember[];
   lang: AppLanguage;
   onClose: () => void;
+  onEditDoc?: (doc: VaultDocument) => void;
   onUpdateDoc: (updated: VaultDocument) => void;
   onDeleteDoc: (docId: string) => void;
   onNotify: (msg: string) => void;
@@ -54,6 +56,7 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
   members,
   lang,
   onClose,
+  onEditDoc,
   onUpdateDoc,
   onDeleteDoc,
   onNotify,
@@ -558,6 +561,17 @@ export const DocumentPreviewModal: React.FC<DocumentPreviewModalProps> = ({
             >
               <Star className={`w-4 h-4 ${doc.isFavorite ? 'fill-white' : ''}`} />
             </button>
+            {onEditDoc && (
+              <button
+                type="button"
+                onClick={() => onEditDoc(doc)}
+                title={lang === 'id' ? 'Edit dokumen' : 'Edit document'}
+                aria-label={lang === 'id' ? 'Edit dokumen' : 'Edit document'}
+                className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl text-slate-600 dark:text-slate-300 hover:bg-sky-500/15 hover:text-sky-700 dark:hover:text-sky-300 transition-colors"
+              >
+                <Pencil className="w-4 h-4" />
+              </button>
+            )}
             <button
               type="button"
               onClick={togglePin}

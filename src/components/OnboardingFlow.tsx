@@ -10,7 +10,9 @@ import {
   Fingerprint,
   FolderLock,
   IdCard,
+  KeyRound,
   Lock,
+  LockKeyhole,
   ScanFace,
   ScanLine,
   ShieldAlert,
@@ -19,7 +21,11 @@ import {
   Users,
   WifiOff,
 } from 'lucide-react';
-import { BiometricAvailability, checkBiometricAvailability } from '../utils/biometric';
+import {
+  BiometricAvailability,
+  checkBiometricAvailability,
+  resolveBiometricKind,
+} from '../utils/biometric';
 import { MascotSVG } from './MascotSVG';
 
 export interface OnboardingResult {
@@ -917,11 +923,17 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                   <div className="softglass rounded-3xl p-3.5 sm:p-4 flex items-center justify-between gap-3">
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       <div className="h-10 w-10 rounded-2xl bg-sky-500/12 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0">
-                        {/face|wajah/i.test(bioInfo.labelId) ? (
-                          <ScanFace className="w-5 h-5" />
-                        ) : (
-                          <Fingerprint className="w-5 h-5" />
-                        )}
+                        {(() => {
+                          const k = resolveBiometricKind(
+                            bioInfo.kind,
+                            bioInfo.labelId,
+                            bioInfo.method
+                          );
+                          if (k === 'face') return <ScanFace className="w-5 h-5" />;
+                          if (k === 'security-key') return <KeyRound className="w-5 h-5" />;
+                          if (k === 'credential') return <LockKeyhole className="w-5 h-5" />;
+                          return <Fingerprint className="w-5 h-5" />;
+                        })()}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white leading-snug">

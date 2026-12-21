@@ -7,6 +7,7 @@ import {
   FolderOpen,
   LayoutGrid,
   List,
+  Pencil,
   Pin,
   Plus,
   ShieldAlert,
@@ -44,6 +45,7 @@ interface BrankasViewProps {
   lang: AppLanguage;
   onSelectMember: (id: string) => void;
   onPreviewDoc: (doc: VaultDocument) => void;
+  onEditDoc: (doc: VaultDocument) => void;
   onOpenAddDoc: () => void;
   onOpenFamily: () => void;
   onToggleFavorite: (doc: VaultDocument) => void;
@@ -57,6 +59,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
   lang,
   onSelectMember,
   onPreviewDoc,
+  onEditDoc,
   onOpenAddDoc,
   onOpenFamily,
   onToggleFavorite,
@@ -405,7 +408,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                   )}
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-700/50 flex items-center justify-between gap-2">
+                <div className="mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-700/50 flex items-center justify-between gap-1.5">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -422,11 +425,23 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
+                      onEditDoc(doc);
+                    }}
+                    aria-label={lang === 'id' ? 'Edit dokumen' : 'Edit document'}
+                    title={lang === 'id' ? 'Edit nama, tanggal, kategori' : 'Edit details'}
+                    className="min-h-[38px] min-w-[38px] rounded-xl bg-slate-200/75 dark:bg-slate-800 hover:bg-sky-500/15 hover:text-sky-700 dark:hover:text-sky-300 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
                       downloadDocumentAsPDF(doc);
                       onNotify(`${doc.title}.pdf diunduh`);
                     }}
                     title={lang === 'id' ? 'Unduh PDF' : 'Download PDF'}
-                    className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
                   >
                     <FileText className="w-3.5 h-3.5" />
                     <span>PDF</span>
@@ -439,7 +454,7 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                       onNotify(`${doc.title}.jpg diunduh`);
                     }}
                     title={lang === 'id' ? 'Unduh JPG' : 'Download JPG'}
-                    className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    className="flex-1 min-h-[38px] rounded-xl bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 text-xs font-semibold flex items-center justify-center gap-1 transition-colors"
                   >
                     <FileImage className="w-3.5 h-3.5" />
                     <span>JPG</span>
@@ -515,6 +530,18 @@ export const BrankasView: React.FC<BrankasViewProps> = React.memo(({
                 >
                   <Eye className="w-3.5 h-3.5" />
                   <span>{lang === 'id' ? 'Lihat' : 'View'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onEditDoc(doc);
+                  }}
+                  aria-label={lang === 'id' ? 'Edit dokumen' : 'Edit document'}
+                  title={lang === 'id' ? 'Edit nama, tanggal, kategori' : 'Edit details'}
+                  className="min-h-[38px] sm:min-h-[40px] min-w-[38px] sm:min-w-[40px] rounded-xl bg-slate-200/75 dark:bg-slate-800 hover:bg-sky-500/15 hover:text-sky-700 dark:hover:text-sky-300 text-slate-700 dark:text-slate-200 flex items-center justify-center transition-colors shrink-0"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"

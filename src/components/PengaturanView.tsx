@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   Loader2,
   Lock,
+  LockKeyhole,
   Pencil,
   ScanFace,
   ScanLine,
@@ -61,8 +62,10 @@ import { importPDFFileToImages } from '../utils/pdfImporter';
 import {
   BiometricActionResult,
   BiometricAvailability,
+  BiometricKind,
   BiometricMethod,
   checkBiometricAvailability,
+  resolveBiometricKind,
 } from '../utils/biometric';
 import { inspectBackupFileText, SECURITY_QUESTION_PRESETS } from '../utils/storage';
 import { CustomSelect } from './CustomSelect';
@@ -80,6 +83,7 @@ interface PengaturanViewProps {
   hasPinConfigured: boolean;
   biometricLabel?: string;
   biometricMethod?: BiometricMethod;
+  biometricKind?: BiometricKind;
   securityQuestion: string;
   isDefaultSecurityAnswer: boolean;
   initialSubModal?: 'backup' | 'widgets' | null;
@@ -161,6 +165,7 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
   hasPinConfigured,
   biometricLabel,
   biometricMethod,
+  biometricKind,
   securityQuestion,
   isDefaultSecurityAnswer,
   initialSubModal,
@@ -1441,13 +1446,18 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex items-start gap-3 min-w-0 flex-1">
                         <div className="h-9 w-9 rounded-xl bg-sky-500/12 flex items-center justify-center text-sky-700 dark:text-sky-300 shrink-0 mt-0.5">
-                          {/face|wajah/i.test(biometricLabel || bioAvailability?.labelId || '') ? (
-                            <ScanFace className="w-5 h-5" />
-                          ) : (biometricMethod || bioAvailability?.method) === 'webauthn-roaming' ? (
-                            <KeyRound className="w-5 h-5" />
-                          ) : (
-                            <Fingerprint className="w-5 h-5" />
-                          )}
+                          {(() => {
+                            const k = resolveBiometricKind(
+                              settings.biometricEnabled ? biometricKind : bioAvailability?.kind,
+                              settings.biometricEnabled ? biometricLabel : bioAvailability?.labelId,
+                              settings.biometricEnabled ? biometricMethod : bioAvailability?.method,
+                              settings.biometricEnabled ? settings.biometricIconPreference : undefined
+                            );
+                            if (k === 'face') return <ScanFace className="w-5 h-5" />;
+                            if (k === 'security-key') return <KeyRound className="w-5 h-5" />;
+                            if (k === 'credential') return <LockKeyhole className="w-5 h-5" />;
+                            return <Fingerprint className="w-5 h-5" />;
+                          })()}
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
@@ -1566,6 +1576,45 @@ export const PengaturanView: React.FC<PengaturanViewProps> = React.memo(({
                               }`}
                             />
                           </button>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-400">
+                            {lang === 'id' ? 'Ikon di layar kunci' : 'Lockscreen icon'}
+                          </span>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {(
+                              [
+                                { id: 'auto', label: lang === 'id' ? 'Otomatis' : 'Auto' },
+                                { id: 'fingerprint', label: lang === 'id' ? 'Sidik Jari' : 'Fingerprint' },
+                                { id: 'face', label: lang === 'id' ? 'Wajah' : 'Face ID' },
+                              ] as const
+                            ).map((opt) => {
+                              const currentPref = settings.biometricIconPreference || 'auto';
+                              const active = currentPref === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateSettings({
+                                      ...settings,
+                                      biometricIconPreference: opt.id,
+                                    })
+                                  }
+                                  className={`min-h-[34px] px-2 rounded-xl text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors ${
+                                    active
+                                      ? 'bg-sky-600 text-white shadow-sm'
+                                      : 'bg-slate-100 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-900'
+                                  }`}
+                                >
+                                  {opt.id === 'fingerprint' && <Fingerprint className="w-3.5 h-3.5 shrink-0" />}
+                                  {opt.id === 'face' && <ScanFace className="w-3.5 h-3.5 shrink-0" />}
+                                  <span className="truncate">{opt.label}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
 
                         <div className="flex gap-2">

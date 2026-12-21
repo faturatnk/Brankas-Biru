@@ -7,11 +7,14 @@ export type BiometricMethod =
   | 'webauthn-roaming'
   | 'none';
 
+export type BiometricKind = 'fingerprint' | 'face' | 'credential' | 'security-key';
+
 export interface BiometricAvailability {
   available: boolean;
   enrolledOnDevice: boolean;
   hasDeviceCredential: boolean;
   method: BiometricMethod;
+  kind: BiometricKind;
   labelId: string;
   labelEn: string;
   detailId: string;
@@ -31,6 +34,7 @@ export interface BiometricEnrollmentRecord {
   version: 1;
   mode: 'android-keystore' | 'webauthn-prf' | 'webauthn-verified';
   method: BiometricMethod;
+  kind?: BiometricKind;
   label: string;
   enrolledAt: string;
   // WebAuthn metadata (omitted on Android Keystore native mode)
@@ -39,6 +43,26 @@ export interface BiometricEnrollmentRecord {
   // Local fallback token when WebAuthn authenticator does not support PRF extension
   localTokenB64?: string;
   transports?: AuthenticatorTransport[];
+}
+
+export function resolveBiometricKind(
+  kind?: BiometricKind,
+  label?: string,
+  method?: BiometricMethod,
+  override?: 'auto' | 'fingerprint' | 'face'
+): BiometricKind {
+  if (override === 'fingerprint' || override === 'face') {
+    return override;
+  }
+  if (kind) return kind;
+  if (method === 'webauthn-roaming') return 'security-key';
+  if (method === 'android-credential') return 'credential';
+  const text = (label || '').toLowerCase();
+  if (/kunci layar|screen lock|pola|pattern/.test(text)) return 'credential';
+  if (/passkey|kunci keamanan|security key|usb/.test(text)) return 'security-key';
+  if (/touch id|sidik jari|fingerprint/.test(text)) return 'fingerprint';
+  if (/face id|pengenal wajah|face unlock|windows hello/.test(text)) return 'face';
+  return 'fingerprint';
 }
 
 export interface BiometricActionResult<T = void> {
@@ -66,6 +90,8 @@ interface NativeBiometricPlugin {
     strongBiometry: boolean;
     hasFaceOrIris?: boolean;
     hasFingerprint?: boolean;
+    fingerprintEnrolled?: boolean;
+    biometricKind?: BiometricKind | 'none';
     status: string;
   }>;
   saveSecret(options: {
@@ -117,6 +143,7 @@ function randomBytes(length: number): Uint8Array {
 }
 
 function detectPlatformLabel(): {
+  kind: BiometricKind;
   id: string;
   en: string;
   detailId: string;
@@ -124,6 +151,7 @@ function detectPlatformLabel(): {
 } {
   if (typeof navigator === 'undefined') {
     return {
+      kind: 'fingerprint',
       id: 'Biometrik Perangkat',
       en: 'Device Biometrics',
       detailId: 'Sidik jari, wajah, atau kunci layar perangkat',
@@ -131,44 +159,85 @@ function detectPlatformLabel(): {
     };
   }
   const ua = navigator.userAgent || '';
-  const isIOS = /iPhone|iPad|iPod/i.test(ua);
-  const isMac = /Macintosh|Mac OS X/i.test(ua) && !isIOS;
+  const isIPhone = /iPhone|iPod/i.test(ua);
+  const isIPad =
+    /iPad/i.test(ua) || (/Macintosh/i.test(ua) && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1);
+  const isMac = /Macintosh|Mac OS X/i.test(ua) && !isIPhone && !isIPad;
   const isWindows = /Windows/i.test(ua);
   const isAndroid = /Android/i.test(ua);
 
-  if (isIOS) {
-    return {
-      id: 'Face ID / Touch ID',
-      en: 'Face ID / Touch ID',
-      detailId: 'Gunakan Face ID, Touch ID, atau Passkey Apple',
-      detailEn: 'Use Apple Face ID, Touch ID, or Passkey',
-    };
+  const sw = typeof window !== 'undefined' ? window.screen?.width || 0 : 0;
+  const sh = typeof window !== 'undefined' ? window.screen?.height || 0 : 0;
+  const maxDim = Math.max(sw, sh);
+  const minDim = Math.min(sw, sh);
+
+  if (isIPhone) {
+    // All Face ID iPhones (X..17+) have logical height >= 780; Touch ID iPhones (SE/6/7/8) are <= 736
+    const isFaceId = maxDim >= 780;
+    return isFaceId
+      ? {
+          kind: 'face',
+          id: 'Face ID',
+          en: 'Face ID',
+          detailId: 'Gunakan Face ID Apple untuk membuka brankas lebih cepat',
+          detailEn: 'Use Apple Face ID to unlock your vault quickly',
+        }
+      : {
+          kind: 'fingerprint',
+          id: 'Touch ID',
+          en: 'Touch ID',
+          detailId: 'Gunakan Touch ID Apple untuk membuka brankas lebih cepat',
+          detailEn: 'Use Apple Touch ID to unlock your vault quickly',
+        };
+  }
+  if (isIPad) {
+    // iPad Pro 11"/12.9"/13" (Face ID) vs Air/mini/base iPad (Touch ID)
+    const isFaceIdPad = minDim >= 834 && maxDim >= 1194;
+    return isFaceIdPad
+      ? {
+          kind: 'face',
+          id: 'Face ID',
+          en: 'Face ID',
+          detailId: 'Gunakan Face ID iPad untuk membuka brankas lebih cepat',
+          detailEn: 'Use iPad Face ID to unlock your vault quickly',
+        }
+      : {
+          kind: 'fingerprint',
+          id: 'Touch ID',
+          en: 'Touch ID',
+          detailId: 'Gunakan Touch ID iPad untuk membuka brankas lebih cepat',
+          detailEn: 'Use iPad Touch ID to unlock your vault quickly',
+        };
   }
   if (isMac) {
     return {
-      id: 'Touch ID / Passkey',
-      en: 'Touch ID / Passkey',
+      kind: 'fingerprint',
+      id: 'Touch ID',
+      en: 'Touch ID',
       detailId: 'Gunakan Touch ID Mac atau kunci sandi sistem',
       detailEn: 'Use Mac Touch ID or system passkey',
     };
   }
   if (isWindows) {
     return {
+      kind: 'face',
       id: 'Windows Hello',
       en: 'Windows Hello',
-      detailId: 'Gunakan Sidik Jari, Wajah, atau PIN Windows Hello',
-      detailEn: 'Use Windows Hello fingerprint, face, or PIN',
+      detailId: 'Gunakan Wajah, Sidik Jari, atau PIN Windows Hello',
+      detailEn: 'Use Windows Hello face, fingerprint, or PIN',
     };
   }
   if (isAndroid) {
     return {
-      id: 'Sidik Jari / Wajah',
-      en: 'Fingerprint / Face Unlock',
+      kind: 'fingerprint',
+      id: 'Sidik Jari / Biometrik',
+      en: 'Fingerprint / Biometrics',
       detailId: 'Gunakan sidik jari, pengenal wajah, atau kunci layar HP',
       detailEn: 'Use fingerprint, face unlock, or screen lock',
     };
   }
   return {
+    kind: 'fingerprint',
     id: 'Biometrik / Passkey',
     en: 'Biometrics / Passkey',
     detailId: 'Gunakan sidik jari, kunci layar, atau Passkey perangkat',
@@ -190,21 +259,34 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
     try {
       const info = await NativeBiometric.isAvailable();
       if (info.biometricEnrolled) {
-        const labelId = info.hasFingerprint && info.hasFaceOrIris
-          ? 'Sidik Jari / Wajah'
-          : info.hasFaceOrIris && !info.hasFingerprint
-          ? 'Pengenal Wajah'
-          : 'Sidik Jari / Biometrik';
-        const labelEn = info.hasFingerprint && info.hasFaceOrIris
-          ? 'Fingerprint / Face Unlock'
-          : info.hasFaceOrIris && !info.hasFingerprint
-          ? 'Face Unlock'
-          : 'Fingerprint / Biometrics';
+        const nativeKind: BiometricKind =
+          info.biometricKind === 'face'
+            ? 'face'
+            : info.biometricKind === 'fingerprint'
+            ? 'fingerprint'
+            : info.fingerprintEnrolled
+            ? 'fingerprint'
+            : info.hasFaceOrIris && !info.hasFingerprint
+            ? 'face'
+            : 'fingerprint';
+        const labelId =
+          nativeKind === 'face'
+            ? 'Pengenal Wajah'
+            : info.hasFaceOrIris && !info.fingerprintEnrolled
+            ? 'Sidik Jari / Wajah'
+            : 'Sidik Jari';
+        const labelEn =
+          nativeKind === 'face'
+            ? 'Face Unlock'
+            : info.hasFaceOrIris && !info.fingerprintEnrolled
+            ? 'Fingerprint / Face Unlock'
+            : 'Fingerprint';
         return {
           available: true,
           enrolledOnDevice: true,
           hasDeviceCredential: Boolean(info.hasDeviceCredential),
           method: 'android-biometric',
+          kind: nativeKind,
           labelId,
           labelEn,
           detailId: 'Diamankan oleh Android Keystore langsung di perangkat ini',
@@ -219,6 +301,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
           enrolledOnDevice: true,
           hasDeviceCredential: true,
           method: 'android-credential',
+          kind: 'credential',
           labelId: 'Kunci Layar HP',
           labelEn: 'Screen Lock',
           detailId: 'Gunakan Pola, PIN, atau Sandi layar HP (daftarkan sidik jari agar lebih cepat)',
@@ -232,6 +315,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
         enrolledOnDevice: false,
         hasDeviceCredential: false,
         method: 'none',
+        kind: 'fingerprint',
         labelId: 'Biometrik Tidak Aktif',
         labelEn: 'Biometrics Unavailable',
         detailId:
@@ -252,6 +336,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
         enrolledOnDevice: false,
         hasDeviceCredential: false,
         method: 'none',
+        kind: 'fingerprint',
         labelId: 'Biometrik Perangkat',
         labelEn: 'Device Biometrics',
         detailId: 'Perbarui APK ke versi terbaru untuk mengaktifkan kunci sidik jari & wajah bawaan Android.',
@@ -270,6 +355,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
       enrolledOnDevice: false,
       hasDeviceCredential: false,
       method: 'none',
+      kind: 'fingerprint',
       labelId: 'Biometrik Tidak Didukung',
       labelEn: 'Biometrics Unsupported',
       detailId: 'Browser ini belum mendukung WebAuthn/Passkey. Gunakan Chrome, Safari, Edge, atau APK Android.',
@@ -286,6 +372,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
       enrolledOnDevice: false,
       hasDeviceCredential: false,
       method: 'none',
+      kind: 'fingerprint',
       labelId: 'Biometrik Butuh HTTPS',
       labelEn: 'HTTPS Required',
       detailId: 'Buka aplikasi melalui alamat HTTPS, instal sebagai PWA, atau gunakan APK Android.',
@@ -314,6 +401,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
       enrolledOnDevice: !inFrame,
       hasDeviceCredential: true,
       method: 'webauthn-platform',
+      kind: labels.kind,
       labelId: labels.id,
       labelEn: labels.en,
       detailId: inFrame
@@ -335,6 +423,7 @@ export async function checkBiometricAvailability(): Promise<BiometricAvailabilit
     enrolledOnDevice: false,
     hasDeviceCredential: false,
     method: 'webauthn-roaming',
+    kind: 'security-key',
     labelId: 'Passkey / Kunci Keamanan',
     labelEn: 'Passkey / Security Key',
     detailId: inFrame
@@ -527,6 +616,7 @@ export async function enrollDeviceBiometric(opts: {
             version: 1,
             mode: 'android-keystore',
             method: res.usedDeviceCredential ? 'android-credential' : 'android-biometric',
+            kind: res.usedDeviceCredential ? 'credential' : availability.kind,
             label: res.usedDeviceCredential
               ? lang === 'id'
                 ? 'Kunci Layar HP'
@@ -613,6 +703,7 @@ export async function enrollDeviceBiometric(opts: {
             version: 1,
             mode: 'webauthn-prf',
             method: isRoaming ? 'webauthn-roaming' : 'webauthn-platform',
+            kind: isRoaming ? 'security-key' : availability.kind,
             label: lang === 'id' ? availability.labelId : availability.labelEn,
             enrolledAt: new Date().toISOString(),
             credentialIdB64,
@@ -633,6 +724,7 @@ export async function enrollDeviceBiometric(opts: {
           version: 1,
           mode: 'webauthn-verified',
           method: isRoaming ? 'webauthn-roaming' : 'webauthn-platform',
+          kind: isRoaming ? 'security-key' : availability.kind,
           label: lang === 'id' ? availability.labelId : availability.labelEn,
           enrolledAt: new Date().toISOString(),
           credentialIdB64,

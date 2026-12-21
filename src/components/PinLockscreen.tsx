@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, motion } from 'motion/react';
-import { Delete, Fingerprint, HelpCircle, KeyRound, Loader2, Lock, ScanFace, ShieldAlert, X } from 'lucide-react';
-import { BiometricMethod } from '../utils/biometric';
+import { Delete, Fingerprint, HelpCircle, KeyRound, Loader2, Lock, LockKeyhole, ScanFace, ShieldAlert, X } from 'lucide-react';
+import { BiometricKind, BiometricMethod, resolveBiometricKind } from '../utils/biometric';
 import { useBackHandler } from '../utils/backHandler';
 import { getEmergencyDocsSnapshot } from '../utils/storage';
 
@@ -17,6 +17,8 @@ interface PinLockscreenProps {
   biometricEnabled: boolean;
   biometricLabel?: string;
   biometricMethod?: BiometricMethod;
+  biometricKind?: BiometricKind;
+  biometricIconPreference?: 'auto' | 'fingerprint' | 'face';
   biometricAutoPrompt?: boolean;
   emergencyEnabled: boolean;
   securityQuestion: string;
@@ -32,6 +34,8 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   biometricEnabled,
   biometricLabel,
   biometricMethod,
+  biometricKind,
+  biometricIconPreference,
   biometricAutoPrompt = true,
   emergencyEnabled,
   securityQuestion,
@@ -41,6 +45,12 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
   onBiometricUnlock,
   onResetPinWithAnswer,
 }) => {
+  const effectiveBioKind = resolveBiometricKind(
+    biometricKind,
+    biometricLabel,
+    biometricMethod,
+    biometricIconPreference
+  );
   const [pin, setPin] = useState('');
   const [errorShake, setErrorShake] = useState(false);
   const [errorText, setErrorText] = useState('');
@@ -269,10 +279,12 @@ export const PinLockscreen: React.FC<PinLockscreenProps> = ({
             >
               {isBioChecking ? (
                 <Loader2 className="h-7 w-7 sm:h-8 sm:w-8 animate-spin" />
-              ) : /face|wajah/i.test(biometricLabel || '') ? (
+              ) : effectiveBioKind === 'face' ? (
                 <ScanFace className="h-7 w-7 sm:h-8 sm:w-8" />
-              ) : biometricMethod === 'webauthn-roaming' ? (
+              ) : effectiveBioKind === 'security-key' ? (
                 <KeyRound className="h-6 w-6 sm:h-7 sm:w-7" />
+              ) : effectiveBioKind === 'credential' ? (
+                <LockKeyhole className="h-6 w-6 sm:h-7 sm:w-7" />
               ) : (
                 <Fingerprint className="h-7 w-7 sm:h-8 sm:w-8" />
               )}
