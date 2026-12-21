@@ -148,6 +148,24 @@ jobs:
               fs.writeFileSync(gradlePath, gradle, "utf8");
             }
 
+            // Ensure R8 (minifyEnabled true in Capacitor 9) keeps Biometric & app plugin reflection targets
+            const proguardPath = "android/app/proguard-rules.pro";
+            const bioRulesMarker = "# BrankasBiru Biometric & Plugin keep rules";
+            const bioRules = [
+              "",
+              bioRulesMarker,
+              "-keep class androidx.biometric.** { *; }",
+              "-dontwarn androidx.biometric.**",
+              "-dontwarn android.hardware.fingerprint.**",
+              "-dontwarn android.support.v4.hardware.fingerprint.**",
+              "-keep class com.brankasbiru.app.** { *; }",
+              ""
+            ].join("\n");
+            const existingProguard = fs.existsSync(proguardPath) ? fs.readFileSync(proguardPath, "utf8") : "";
+            if (!existingProguard.includes(bioRulesMarker)) {
+              fs.writeFileSync(proguardPath, existingProguard + bioRules, "utf8");
+            }
+
             // Ensure FileProvider allows cacheDir APK updates cleanly
             const filePathsXml = [
               "<?xml version=\"1.0\" encoding=\"utf-8\"?>",
@@ -386,6 +404,7 @@ jobs:
             const biometricJava = [
               "package com.brankasbiru.app;",
               "",
+              "import android.annotation.SuppressLint;",
               "import android.app.KeyguardManager;",
               "import android.content.Context;",
               "import android.content.SharedPreferences;",
@@ -492,6 +511,7 @@ jobs:
               "        } catch (Exception ignored) {}",
               "    }",
               "",
+              "    @SuppressWarnings(\"deprecation\")",
               "    private void runAuthPrompt(PluginCall call, String title, String subtitle, String negativeText, boolean allowDeviceCredential, Runnable onSuccess, boolean[] usedCredentialOut) {",
               "        FragmentActivity activity = getActivity();",
               "        if (activity == null) {",
@@ -565,6 +585,7 @@ jobs:
               "        });",
               "    }",
               "",
+              "    @SuppressLint(\"MissingPermission\")",
               "    @SuppressWarnings(\"deprecation\")",
               "    @PluginMethod",
               "    public void isAvailable(PluginCall call) {",
@@ -789,11 +810,15 @@ jobs:
           mkdir -p ../release-apk
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n\t ' | base64 -d > app/release-keystore.jks
           if [ ! -s app/release-keystore.jks ]; then
-            echo "File keystore release hasil decode kosong. Periksa secret ANDROID_KEYSTORE_BASE64."
+            echo "::error::File keystore release hasil decode kosong. Periksa secret ANDROID_KEYSTORE_BASE64."
+            exit 1
+          fi
+          if ! keytool -list -keystore app/release-keystore.jks -storepass "$KEYSTORE_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::Keystore tidak dapat dibuka dengan ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS saat ini. Pastikan ke-4 secret (BASE64, STORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD) berasal dari keystore yang sama."
             exit 1
           fi
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon \
+          ./gradlew assembleRelease --no-daemon --warning-mode=none \
             -Pandroid.injected.signing.store.file="$(pwd)/app/release-keystore.jks" \
             -Pandroid.injected.signing.store.password="$KEYSTORE_PASS" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
